@@ -47,7 +47,17 @@
   let savingState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
   let saveMessage = $state<string>('');
   let commitMessage = $state<string>('');
+  // Surfaced in the success bar after a save:
+  //   - lastCommitHash + lastCommitUrl → "Committed abc1234" (clickable)
+  //   - lastPrId + lastPrUrl           → "Opened PR #42"     (clickable)
+  let lastCommitHash = $state<string | null>(null);
+  let lastCommitUrl = $state<string | null>(null);
+  let lastPrId = $state<number | null>(null);
   let lastPrUrl = $state<string | null>(null);
+
+  function bbCommitUrl(hash: string): string {
+    return `https://bitbucket.org/${workspace}/${repoSlug}/commits/${hash}`;
+  }
 
   // PR dialog
   let prDialog = $state<{
@@ -183,6 +193,9 @@
     }
     savingState = 'saving';
     saveMessage = '';
+    lastCommitHash = null;
+    lastCommitUrl = null;
+    lastPrId = null;
     lastPrUrl = null;
     const ctx = {
       workspace,
@@ -196,10 +209,15 @@
     // Try direct if planned, otherwise jump straight to PR.
     if (plan?.canWriteDirect) {
       try {
-        await commitDirect(ctx);
+        const hash = await commitDirect(ctx);
         originalContent = editorContent;
+        userHasEdited = false;
         savingState = 'saved';
-        saveMessage = `Committed to ${currentBranch}.`;
+        if (hash) {
+          lastCommitHash = hash;
+          lastCommitUrl = bbCommitUrl(hash);
+        }
+        saveMessage = `Committed to ${currentBranch}`;
         // Offer to create a PR from this branch.
         prDialog = {
           open: true,
@@ -248,16 +266,22 @@
     savingState = 'saving';
     try {
       if (prDialog.mode === 'required') {
-        const { prUrl, newBranch } = await commitViaPullRequest(
+        const { prUrl, prId, newBranch, commitHash } = await commitViaPullRequest(
           ctx,
           prDialog.newBranch.trim(),
           prDialog.title.trim(),
           prDialog.description
         );
         originalContent = editorContent;
+        userHasEdited = false;
         savingState = 'saved';
-        saveMessage = `Committed to ${newBranch} and opened PR.`;
+        if (commitHash) {
+          lastCommitHash = commitHash;
+          lastCommitUrl = bbCommitUrl(commitHash);
+        }
+        lastPrId = prId;
         lastPrUrl = prUrl;
+        saveMessage = `Committed to ${newBranch}`;
         // Refresh branches list.
         branches = await listBranches(workspace, repoSlug);
       } else {
@@ -269,8 +293,10 @@
           source: currentBranch,
           destination: repo?.mainbranch?.name ?? currentBranch
         });
+        lastPrId = pr.id;
         lastPrUrl = pr.links.html.href;
-        saveMessage = `PR created.`;
+        // Don't replace the existing commit message; just append.
+        if (!saveMessage) saveMessage = 'PR created';
       }
       prDialog.open = false;
     } catch (e) {
@@ -363,11 +389,27 @@
             </div>
           {/if}
         </div>
-        {#if saveMessage}
-          <div class="px-3 py-1 text-sm {savingState === 'error' ? 'text-red-700 bg-red-50' : 'text-green-800 bg-green-50'}">
-            {saveMessage}
-            {#if lastPrUrl}
-              · <a class="underline" href={lastPrUrl} target="_blank" rel="noreferrer">Open PR</a>
+        {#if saveMessage || lastCommitHash || lastPrId}
+          <div class="px-3 py-1 text-sm flex items-center gap-2 flex-wrap {savingState === 'error' ? 'text-red-700 bg-red-50' : 'text-green-800 bg-green-50'}">
+            {#if saveMessage}<span>{saveMessage}</span>{/if}
+            {#if lastCommitHash}
+              <span class="text-slate-500">·</span>
+              <a
+                class="underline font-mono"
+                href={lastCommitUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`View commit ${lastCommitHash}`}
+              >{lastCommitHash.slice(0, 7)}</a>
+            {/if}
+            {#if lastPrId && lastPrUrl}
+              <span class="text-slate-500">·</span>
+              <a
+                class="underline"
+                href={lastPrUrl}
+                target="_blank"
+                rel="noreferrer"
+              >PR #{lastPrId}</a>
             {/if}
           </div>
         {/if}

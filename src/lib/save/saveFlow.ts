@@ -105,14 +105,20 @@ export async function planSave(workspace: string, repo: string, branch: string):
   return { canWriteDirect: true, protection };
 }
 
-export async function commitDirect(ctx: SaveContext): Promise<void> {
-  await commitFiles({
+/**
+ * Commit one file directly to `branch`. Returns the new commit hash if
+ * Bitbucket included it in the response headers (it does in practice —
+ * the `Location` header points at `.../commit/{hash}`), otherwise null.
+ */
+export async function commitDirect(ctx: SaveContext): Promise<string | null> {
+  const resp = await commitFiles({
     workspace: ctx.workspace,
     repo: ctx.repo,
     branch: ctx.branch,
     message: ctx.message,
     files: { [ctx.path]: ctx.content }
   });
+  return extractCommitHash(resp);
 }
 
 export async function commitViaPullRequest(
@@ -120,25 +126,39 @@ export async function commitViaPullRequest(
   newBranchName: string,
   prTitle: string,
   prDescription = ''
-): Promise<{ prUrl: string; newBranch: string }> {
+): Promise<{ prUrl: string; prId: number; newBranch: string; commitHash: string | null }> {
   // Resolve the source branch tip hash.
   const src = await getBranch(ctx.workspace, ctx.repo, ctx.branch);
   await createBranch(ctx.workspace, ctx.repo, newBranchName, src.target.hash);
-  await commitFiles({
+  const commitResp = await commitFiles({
     workspace: ctx.workspace,
     repo: ctx.repo,
     branch: newBranchName,
     message: ctx.message,
     files: { [ctx.path]: ctx.content }
   });
+  const commitHash = extractCommitHash(commitResp);
   const pr = await createPullRequest(ctx.workspace, ctx.repo, {
     title: prTitle,
     description: prDescription,
     source: newBranchName,
     destination: ctx.branch
   });
-  return { prUrl: pr.links.html.href, newBranch: newBranchName };
+  return { prUrl: pr.links.html.href, prId: pr.id, newBranch: newBranchName, commitHash };
 }
+
+/**
+ * Bitbucket's `POST /src` returns 201 and points the `Location` header at
+ * `https://api.bitbucket.org/2.0/repositories/{ws}/{repo}/commit/{hash}`.
+ * Extract that hash for display ("Committed abc1234").
+ */
+function extractCommitHash(resp: Response): string | null {
+  const loc = resp.headers.get('Location') ?? resp.headers.get('location');
+  if (!loc) return null;
+  const m = loc.match(/\/commit\/([0-9a-f]+)/i);
+  return m?.[1] ?? null;
+}
+
 
 export function isBranchRestrictionError(e: unknown): boolean {
   if (!(e instanceof BitbucketError)) return false;
