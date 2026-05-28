@@ -138,6 +138,20 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Repo list now streams progressively with a progress counter.
+  - `streamAllPages<T>()` and `streamRepositories()` added — async generators
+    that yield each page from `bbFetch` as it arrives. `AbortSignal` support
+    so the UI can cancel an in-flight stream when the user starts a new one
+    or switches workspace.
+  - Workspaces page rewritten:
+    - Streams repos via `streamRepositories(slug, q, signal)`; renders them
+      as they arrive instead of blocking on the full list.
+    - Live "Loaded N of M (page P)" counter + spinner + Cancel button.
+    - Grid now uses `md:grid-cols-[260px_minmax(0,1fr)]` and `min-w-0` on
+      both columns so long repo paths can't blow out the viewport width.
+    - Long names truncate with tooltips instead of overflowing.
+  - **Pagelen:** Bitbucket caps `pagelen` at 100 (documented hard limit), so
+    streaming is the only way to keep big accounts (1000+ repos) responsive.
 - **2026-05-28** Workspace list still rendered blank — fixed by normalizing
   the new endpoint's response envelope.
   - `/user/workspaces` actually returns

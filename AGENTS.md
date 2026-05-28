@@ -76,7 +76,14 @@ See [PLAN.md → Architecture](./PLAN.md#architecture). When adding a new module
     - There is no replacement for `/user/permissions/repositories`; treat
       "can write?" as unknown and use the optimistic-write + PR-fallback flow.
 - Pagination: use `fetchAllPages<T>(firstPath)` for endpoints that return
-  `Paginated<T>` when you need the full list. Otherwise paginate explicitly.
+  `Paginated<T>` when you need the full list. **For any endpoint that may
+  return more than ~100 items in the UI flow, prefer `streamAllPages<T>` (or
+  a wrapper like `streamRepositories`) and render results progressively.**
+  Bitbucket caps `pagelen` at 100 (hard limit, per
+  [BCLOUD docs](https://support.atlassian.com/bitbucket-cloud/kb/bitbucket-cloud-rate-limit-troubleshooting/)),
+  so multi-page lists *will* feel like the page froze if you `await` the
+  whole thing. Always thread an `AbortSignal` so a new fetch can cancel the
+  prior one.
 - Path-segment encoding: `encodeURIComponent` each segment, never the whole
   path.
 - For file content, request `raw: true` — Bitbucket returns the file body, not

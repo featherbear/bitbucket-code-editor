@@ -145,6 +145,33 @@ export async function fetchAllPages<T>(firstPath: string): Promise<T[]> {
   return results;
 }
 
+/**
+ * Stream paginated results, yielding each page as it arrives.
+ *
+ * Bitbucket caps `pagelen` at 100, so listing 500+ repos requires 5+ round
+ * trips. Without this, the UI would freeze for several seconds with nothing
+ * to show; this lets callers render progressively and expose progress.
+ *
+ * The optional `signal` allows cancelling the stream (e.g. when the user
+ * navigates away or starts a new search) — outstanding requests are not
+ * actually aborted (fetch in this app doesn't take a signal), but no more
+ * pages will be fetched once `signal.aborted` is true.
+ */
+export async function* streamAllPages<T>(
+  firstPath: string,
+  signal?: AbortSignal
+): AsyncGenerator<{ values: T[]; pageNumber: number; total?: number }, void, void> {
+  let pageNumber = 0;
+  let page = await bbFetch<Paginated<T>>(firstPath);
+  pageNumber++;
+  yield { values: page.values, pageNumber, total: page.size };
+  while (page.next && !signal?.aborted) {
+    page = await bbFetch<Paginated<T>>(page.next, { absolute: true });
+    pageNumber++;
+    yield { values: page.values, pageNumber, total: page.size };
+  }
+}
+
 // ---------------- High-level API ----------------
 
 export function getCurrentUser() {
@@ -209,6 +236,27 @@ export function listRepositories(workspaceSlug: string, q?: string) {
   if (q) params.set('q', `name~"${q.replace(/"/g, '')}"`);
   return fetchAllPages<Repository>(
     `/repositories/${encodeURIComponent(workspaceSlug)}?${params.toString()}`
+  );
+}
+
+/**
+ * Streaming version of {@link listRepositories}: yields each page as it
+ * arrives so the UI can show "Loaded N of M repos…" progress instead of
+ * blocking on the full list.
+ *
+ * Bitbucket caps `pagelen` at 100, so this is the only way to keep big
+ * accounts (1000+ repos) responsive.
+ */
+export function streamRepositories(
+  workspaceSlug: string,
+  q?: string,
+  signal?: AbortSignal
+) {
+  const params = new URLSearchParams({ pagelen: '100', sort: '-updated_on' });
+  if (q) params.set('q', `name~"${q.replace(/"/g, '')}"`);
+  return streamAllPages<Repository>(
+    `/repositories/${encodeURIComponent(workspaceSlug)}?${params.toString()}`,
+    signal
   );
 }
 
