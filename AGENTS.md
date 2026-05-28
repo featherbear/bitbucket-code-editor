@@ -68,6 +68,13 @@ See [PLAN.md → Architecture](./PLAN.md#architecture). When adding a new module
 
 ## Bitbucket API conventions
 
+- **Do not call removed cross-workspace endpoints.** Atlassian's CHANGE-2770
+  removed `GET /2.0/workspaces`, `GET /2.0/repositories`, and
+  `GET /2.0/user/permissions/*`. Use the workspace-scoped equivalents:
+    - `GET /2.0/user/workspaces` for workspace listing.
+    - `GET /2.0/repositories/{workspace}` for repo listing within a workspace.
+    - There is no replacement for `/user/permissions/repositories`; treat
+      "can write?" as unknown and use the optimistic-write + PR-fallback flow.
 - Pagination: use `fetchAllPages<T>(firstPath)` for endpoints that return
   `Paginated<T>` when you need the full list. Otherwise paginate explicitly.
 - Path-segment encoding: `encodeURIComponent` each segment, never the whole

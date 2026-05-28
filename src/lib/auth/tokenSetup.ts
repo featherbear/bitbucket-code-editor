@@ -29,18 +29,22 @@ export const BITBUCKET_TOKENS_FALLBACK_URL =
  *
  * Why each scope:
  *   read:account                  — GET /user (display name/avatar)
- *   read:user:bitbucket           — GET /user/permissions/repositories
- *                                   (used by planSave to detect write rights)
- *   read:workspace:bitbucket      — GET /workspaces
+ *   read:workspace:bitbucket      — GET /user/workspaces (CHANGE-3022)
  *   read:project:bitbucket        — Workspace projects appear in repo listings
- *   read:repository:bitbucket     — GET /repositories, /refs/branches, /src
+ *   read:repository:bitbucket     — GET /repositories/{ws}, /refs/branches, /src
  *   write:repository:bitbucket    — POST /src (commits), POST /refs/branches
  *   read:pullrequest:bitbucket    — Read PR metadata (for the optional PR step)
  *   write:pullrequest:bitbucket   — POST /pullrequests
+ *
+ * Notes:
+ *   `read:user:bitbucket` (gating `/user/permissions/repositories`) is
+ *   intentionally NOT requested anymore. That endpoint was removed by
+ *   Atlassian's CHANGE-2770 with no equivalent replacement, so the scope
+ *   no longer buys us anything. The save flow now optimistically tries a
+ *   direct commit and falls back to a PR on permission failure.
  */
 export const BITBUCKET_SCOPES = [
   'read:account',
-  'read:user:bitbucket',
   'read:workspace:bitbucket',
   'read:project:bitbucket',
   'read:repository:bitbucket',

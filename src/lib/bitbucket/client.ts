@@ -41,6 +41,17 @@ export function isScopeError(e: unknown): boolean {
   );
 }
 
+/**
+ * Return true if the error is a Bitbucket CHANGE-2770 / 410 Gone deprecation
+ * response, telling us the endpoint we called has been removed.
+ */
+export function isDeprecatedEndpointError(e: unknown): boolean {
+  if (!(e instanceof BitbucketError)) return false;
+  if (e.status !== 410) return false;
+  const msg = (e.message ?? '').toLowerCase();
+  return msg.includes('change-2770') || msg.includes('deprecated');
+}
+
 async function ensureFreshOAuth(cred: OAuthCredential): Promise<OAuthCredential> {
   if (Date.now() < cred.expiresAt) return cred;
   const refreshed = await refreshAccessToken(cred);
@@ -144,8 +155,28 @@ export function getCurrentUser() {
   }>('/user');
 }
 
-export function listWorkspaces() {
-  return fetchAllPages<Workspace>('/workspaces?pagelen=100');
+/**
+ * List the workspaces the authenticated user is a member of.
+ *
+ * Uses `/user/workspaces` (CHANGE-3022), the replacement for the older
+ * cross-workspace `/workspaces` endpoint, which was removed under CHANGE-2770
+ * ("Removal of Public REST APIs to retrieve various Bitbucket artifacts for a
+ * user"). Calls to the legacy path now return HTTP 410 Gone.
+ *
+ * If we ever encounter a deployment where `/user/workspaces` isn't yet
+ * available (it's the new endpoint), we transparently fall back to the legacy
+ * path so the app keeps working during the transition.
+ */
+export async function listWorkspaces(): Promise<Workspace[]> {
+  try {
+    return await fetchAllPages<Workspace>('/user/workspaces?pagelen=100');
+  } catch (e) {
+    if (e instanceof BitbucketError && e.status === 404) {
+      // /user/workspaces not yet available on this deployment.
+      return fetchAllPages<Workspace>('/workspaces?pagelen=100');
+    }
+    throw e;
+  }
 }
 
 export function listRepositories(workspaceSlug: string, q?: string) {
@@ -204,6 +235,18 @@ export function getFileContent(
   );
 }
 
+/**
+ * Return the authenticated user's effective permission on a repo, or `null`
+ * if it can't be determined.
+ *
+ * **Important:** `GET /user/permissions/repositories` was removed under
+ * Atlassian's CHANGE-2770 and Bitbucket has explicitly said no equivalent
+ * cross-workspace replacement will be provided. We still try the legacy
+ * endpoint for backwards compatibility, but we now expect it to fail with
+ * 410 Gone on most deployments — that simply means we can't pre-check
+ * permission. The save flow handles `null` by attempting a direct commit
+ * first and falling back to the PR flow on any 403/branch-restriction error.
+ */
 export async function getMyRepoPermission(
   workspace: string,
   repo: string
@@ -216,10 +259,11 @@ export async function getMyRepoPermission(
     );
     return data.values[0]?.permission ?? null;
   } catch (e) {
-    // The /user/permissions endpoint requires the `read:user:bitbucket`
-    // scope. If the token lacks it we can still let the user try to commit;
-    // a 403 on the commit itself will trigger the PR fallback.
-    if (isScopeError(e)) return null;
+    // Either:
+    //  - 410 Gone (CHANGE-2770) — the endpoint has been removed.
+    //  - 401/403 scope error — token lacks read:user:bitbucket.
+    // In both cases we let the save flow attempt-then-fallback.
+    if (isDeprecatedEndpointError(e) || isScopeError(e)) return null;
     throw e;
   }
 }

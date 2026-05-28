@@ -138,6 +138,21 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Migrated off Bitbucket Cloud APIs removed by **CHANGE-2770**:
+  - `listWorkspaces()` now calls `/user/workspaces` (CHANGE-3022) instead of
+    the deprecated `/workspaces` (which returns 410 Gone). A 404 fallback to
+    the legacy path is kept for deployments that haven't shipped the new
+    endpoint yet.
+  - `getMyRepoPermission()` still tries `/user/permissions/repositories` but
+    now silently returns `null` on 410 (the endpoint has been removed with no
+    replacement, per Atlassian's developer-community thread).
+  - `planSave()` treats a `null` permission as "optimistic write OK" rather
+    than "no write" — the real failure is caught at commit time and the PR
+    fallback kicks in via `isBranchRestrictionError()`.
+  - New `isDeprecatedEndpointError(e)` helper for surfacing CHANGE-2770
+    responses clearly elsewhere.
+  - Removed the now-useless `read:user:bitbucket` scope from
+    `BITBUCKET_SCOPES`; updated the README list and the prefilled deep-link.
 - **2026-05-28** Added missing `read:user:bitbucket` scope to the prefilled token
   link — it's required by `/user/permissions/repositories` (used by `planSave`
   to detect direct-write rights). Without it, the call 403'd with

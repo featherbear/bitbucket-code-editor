@@ -59,7 +59,7 @@ pnpm build
 
 **Fastest path (one click):** open the connect screen's **"Create API token (prefilled
 scopes)"** button. It deep-links to Atlassian's
-[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=%5B%22read%3Aaccount%22%2C%22read%3Auser%3Abitbucket%22%2C%22read%3Aworkspace%3Abitbucket%22%2C%22read%3Aproject%3Abitbucket%22%2C%22read%3Arepository%3Abitbucket%22%2C%22write%3Arepository%3Abitbucket%22%2C%22read%3Apullrequest%3Abitbucket%22%2C%22write%3Apullrequest%3Abitbucket%22%5D)
+[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=%5B%22read%3Aaccount%22%2C%22read%3Aworkspace%3Abitbucket%22%2C%22read%3Aproject%3Abitbucket%22%2C%22read%3Arepository%3Abitbucket%22%2C%22write%3Arepository%3Abitbucket%22%2C%22read%3Apullrequest%3Abitbucket%22%2C%22write%3Apullrequest%3Abitbucket%22%5D)
 dialog with the **Bitbucket** app and all required scopes already selected. Pick a name + expiry,
 hit **Create**, copy the token, paste it back into the app.
 
@@ -70,8 +70,7 @@ hit **Create**, copy the token, paste it back into the app.
 3. Name it (e.g. *Bitbucket Editor*), pick an expiry, and select **Bitbucket** as the app.
 4. Grant at minimum:
    - `read:account` — current user (display name, avatar)
-   - `read:user:bitbucket` — used to detect your write permission on each repo
-   - `read:workspace:bitbucket` — list workspaces
+   - `read:workspace:bitbucket` — list workspaces (`/user/workspaces`)
    - `read:project:bitbucket` — read project info attached to repos
    - `read:repository:bitbucket` — read repos, branches, file contents
    - `write:repository:bitbucket` — commit and create branches

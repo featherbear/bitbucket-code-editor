@@ -24,6 +24,8 @@ export type SaveOutcome =
 export interface SavePlan {
   /** Whether we expect to be able to write directly to opts.branch. */
   canWriteDirect: boolean;
+  /** True if we couldn't actually check (CHANGE-2770) — we'll just try. */
+  optimistic?: boolean;
   /** User-visible reason if not. */
   reason?: string;
 }
@@ -31,8 +33,12 @@ export interface SavePlan {
 export async function planSave(workspace: string, repo: string, branch: string): Promise<SavePlan> {
   try {
     const perm = await getMyRepoPermission(workspace, repo);
-    if (!perm) {
-      return { canWriteDirect: false, reason: 'No write permission detected.' };
+    if (perm === null) {
+      // Bitbucket removed the cross-workspace permission endpoint
+      // (CHANGE-2770). We can no longer pre-check, so optimistically allow
+      // direct write — the commit attempt will surface a real failure and
+      // the caller can fall back to the PR flow via isBranchRestrictionError.
+      return { canWriteDirect: true, optimistic: true };
     }
     if (perm === 'read') {
       return { canWriteDirect: false, reason: 'You only have read permission on this repo.' };
