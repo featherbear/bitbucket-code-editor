@@ -138,6 +138,16 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Workspace list still rendered blank — fixed by normalizing
+  the new endpoint's response envelope.
+  - `/user/workspaces` actually returns
+    `{ type: 'workspace_access', administrator: bool, workspace: { uuid, slug, links } }`,
+    *not* a flat `Workspace`. The inner workspace is `workspace_base` and has
+    no `name` field, so `w.name` and `w.slug` were both undefined and the
+    list items appeared empty.
+  - Added `WorkspaceAccess` type and an unwrap+normalize step in
+    `listWorkspaces()` that falls back `name = slug` and accepts either
+    envelope shape (for the legacy `/workspaces` fallback path).
 - **2026-05-28** Empty `/workspaces` list + protected-branch detection.
   - **Re-added `read:user:bitbucket`** to `BITBUCKET_SCOPES`. Although CHANGE-2770
     removed `/user/permissions/repositories`, the *entire* `/user/*` family

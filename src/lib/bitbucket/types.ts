@@ -11,7 +11,27 @@ export interface Workspace {
   uuid: string;
   slug: string;
   name: string;
-  links?: { avatar?: { href: string } };
+  links?: { avatar?: { href: string }; self?: { href: string } };
+}
+
+/**
+ * Wrapper item returned by `GET /user/workspaces` (CHANGE-3022).
+ *
+ * Unlike the legacy `/workspaces` endpoint, this one returns an "access"
+ * envelope per workspace, indicating whether the caller is a workspace
+ * administrator. The inner `workspace` object is `workspace_base` — it
+ * has `uuid`, `slug`, and `links`, but *not* `name`.
+ */
+export interface WorkspaceAccess {
+  type: 'workspace_access';
+  administrator: boolean;
+  workspace: {
+    type: 'workspace_base' | 'workspace';
+    uuid: string;
+    slug: string;
+    name?: string;
+    links?: { avatar?: { href: string }; self?: { href: string } };
+  };
 }
 
 export interface Repository {

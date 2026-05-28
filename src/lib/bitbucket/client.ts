@@ -6,6 +6,7 @@ import { refreshAccessToken } from '$lib/auth/oauthPkce';
 import type {
   Paginated,
   Workspace,
+  WorkspaceAccess,
   Repository,
   Branch,
   SrcEntry,
@@ -169,12 +170,35 @@ export function getCurrentUser() {
  * path so the app keeps working during the transition.
  */
 export async function listWorkspaces(): Promise<Workspace[]> {
+  // /user/workspaces returns "workspace_access" envelopes:
+  //   { type: 'workspace_access', administrator: bool, workspace: { ... } }
+  // The inner workspace is `workspace_base` which has slug + uuid but
+  // crucially *no* `name`. We normalize to a flat `Workspace` shape so the
+  // UI doesn't need to care which endpoint actually served the data.
+  const normalize = (item: WorkspaceAccess | Workspace): Workspace => {
+    if ((item as WorkspaceAccess).type === 'workspace_access') {
+      const inner = (item as WorkspaceAccess).workspace;
+      return {
+        uuid: inner.uuid,
+        slug: inner.slug,
+        name: inner.name ?? inner.slug,
+        links: inner.links
+      };
+    }
+    const w = item as Workspace;
+    return { ...w, name: w.name ?? w.slug };
+  };
+
   try {
-    return await fetchAllPages<Workspace>('/user/workspaces?pagelen=100');
+    const raw = await fetchAllPages<WorkspaceAccess | Workspace>(
+      '/user/workspaces?pagelen=100'
+    );
+    return raw.map(normalize);
   } catch (e) {
     if (e instanceof BitbucketError && e.status === 404) {
       // /user/workspaces not yet available on this deployment.
-      return fetchAllPages<Workspace>('/workspaces?pagelen=100');
+      const raw = await fetchAllPages<Workspace>('/workspaces?pagelen=100');
+      return raw.map(normalize);
     }
     throw e;
   }
