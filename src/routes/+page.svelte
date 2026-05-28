@@ -111,7 +111,8 @@
       </a>
       <p class="text-slate-600">
         Opens Atlassian's <em>Create API token with scopes</em> dialog with the Bitbucket app and
-        the scopes this app needs already selected. Pick an expiry, name it, hit <strong>Create</strong>,
+        the scopes this app needs, a sensible name, and the maximum expiry already filled in.
+            Just hit <strong>Create</strong>,
         then copy the token back here.
       </p>
       <details class="text-slate-600">
