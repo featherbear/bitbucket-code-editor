@@ -59,7 +59,7 @@ pnpm build
 
 **Fastest path (one click):** open the connect screen's **"Create API token (prefilled
 scopes)"** button. It deep-links to Atlassian's
-[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=read:account,read:workspace:bitbucket,read:project:bitbucket,read:repository:bitbucket,write:repository:bitbucket,read:pullrequest:bitbucket,write:pullrequest:bitbucket)
+[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=%5B%22read%3Aaccount%22%2C%22read%3Aworkspace%3Abitbucket%22%2C%22read%3Aproject%3Abitbucket%22%2C%22read%3Arepository%3Abitbucket%22%2C%22write%3Arepository%3Abitbucket%22%2C%22read%3Apullrequest%3Abitbucket%22%2C%22write%3Apullrequest%3Abitbucket%22%5D)
 dialog with the **Bitbucket** app and all required scopes already selected. Pick a name + expiry,
 hit **Create**, copy the token, paste it back into the app.
 

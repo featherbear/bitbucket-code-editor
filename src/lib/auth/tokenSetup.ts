@@ -4,9 +4,12 @@
  * The `id.atlassian.com` token-management page accepts the following query
  * parameters to prefill the create-token dialog:
  *
- *   ?autofillToken                — open the dialog immediately
+ *   ?autofillToken                — open the dialog immediately (flag, no value)
  *   &appId=<appId>                — preselect the target app (e.g. "bitbucket")
- *   &selectedScopes=<csv|all>     — preselect scopes (comma-separated) or "all"
+ *   &selectedScopes=<encoded>     — preselect scopes. The value must be a
+ *                                   URI-encoded JSON-stringified array of scope
+ *                                   strings, OR the literal string `all` to tick
+ *                                   every scope for the chosen app.
  *   &expiryDays=<n|max>           — preselect the expiry (1..365 or "max")
  *
  * Example (confirmed working):
@@ -48,18 +51,28 @@ export interface TokenCreateUrlOptions {
 /**
  * Build a deep link that opens Atlassian's token-create dialog with the
  * given app + scopes + expiry preselected.
+ *
+ * Important: `selectedScopes` is a URI-encoded JSON-stringified array
+ * (e.g. `%5B%22read%3Aaccount%22%2C...%5D`), not a comma-separated list.
+ * The literal string `all` is also accepted to select every scope.
  */
 export function buildTokenCreateUrl(opts: TokenCreateUrlOptions): string {
   const url = new URL(BITBUCKET_TOKENS_FALLBACK_URL);
-  // `autofillToken` is a value-less flag; URLSearchParams will emit `=` even
-  // for empty strings, so we append it manually.
-  url.search = 'autofillToken';
-  const params = new URLSearchParams();
+
+  // `autofillToken` is a value-less flag; URLSearchParams would emit `=`
+  // even for empty strings, so we build the query manually.
+  const parts: string[] = ['autofillToken'];
   if (opts.expiryDays !== undefined) {
-    params.set('expiryDays', String(opts.expiryDays));
+    parts.push(`expiryDays=${encodeURIComponent(String(opts.expiryDays))}`);
   }
-  params.set('appId', opts.appId);
-  params.set('selectedScopes', opts.scopes === 'all' ? 'all' : opts.scopes.join(','));
-  url.search += '&' + params.toString();
+  parts.push(`appId=${encodeURIComponent(opts.appId)}`);
+
+  const scopesValue =
+    opts.scopes === 'all'
+      ? 'all'
+      : encodeURIComponent(JSON.stringify([...opts.scopes]));
+  parts.push(`selectedScopes=${scopesValue}`);
+
+  url.search = parts.join('&');
   return url.toString();
 }

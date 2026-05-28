@@ -138,6 +138,9 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Fixed `selectedScopes` encoding — Atlassian expects a URI-encoded
+  JSON-stringified array of scope strings, not a comma-separated list. Updated
+  `buildTokenCreateUrl` and the README's documentation link accordingly.
 - **2026-05-28** Added one-click "Create API token (prefilled scopes)" deep-link
   (`tokenSetup.ts`) using Atlassian's `autofillToken` / `appId` / `selectedScopes` /
   `expiryDays` query params. Added inline email-vs-username warning on the connect form.
