@@ -393,13 +393,18 @@
               </div>
             </div>
           {:else}
-            {#key openPath}
-              <CodeEditor
-                bind:value={editorContent}
-                filename={openPath}
-                onChange={handleEditorChange}
-              />
-            {/key}
+            <!--
+              Don't wrap CodeEditor in {#key openPath} — that would tear
+              down and rebuild the entire view on every render that
+              touches openPath, stealing focus mid-keystroke. CodeEditor
+              already rebuilds itself when `filename` changes (see its
+              $effect), so the language switch is handled internally.
+            -->
+            <CodeEditor
+              bind:value={editorContent}
+              filename={openPath}
+              onChange={handleEditorChange}
+            />
           {/if}
         </div>
       {/if}

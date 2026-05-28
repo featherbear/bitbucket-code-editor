@@ -97,13 +97,30 @@
   });
 
   // Re-create when filename or schema changes (language switch).
+  // CRITICAL: we must not depend on `value` here. Svelte 5's $effect
+  // auto-tracks every reactive read in its callback, so reading
+  // `rebuild(value)` directly would re-create the entire EditorView on
+  // every keystroke — destroying focus, selection, scroll position,
+  // undo history, etc. Snapshot `value` synchronously into a local var
+  // *outside* any reactive read paths, and use it only as the seed for
+  // the new view.
+  let lastFilename = '';
+  let lastSchema: unknown = undefined;
   $effect(() => {
-    void filename;
-    void jsonSchema;
-    if (host) rebuild(value);
+    const f = filename;
+    const s = jsonSchema;
+    if (!host) return;
+    if (f === lastFilename && s === lastSchema && view) return;
+    lastFilename = f;
+    lastSchema = s;
+    // Untrack the value read so the editor isn't rebuilt on every char.
+    const seed = view ? view.state.doc.toString() : value;
+    rebuild(seed);
   });
 
   // Keep external value in sync (e.g., when loading a different file).
+  // This *is* allowed to track `value` — it just dispatches a doc-replace
+  // when the parent changes the bound prop, without rebuilding the view.
   $effect(() => {
     if (view && value !== view.state.doc.toString()) {
       view.dispatch({
