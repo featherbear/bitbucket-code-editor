@@ -76,19 +76,6 @@
     }
   }
 
-  /**
-   * Resolve a branch name to the commit hash at its tip.
-   *
-   * Bitbucket's `/src/{ref}` endpoint is documented to accept either a
-   * branch name or a commit hash, but in practice the branch-name form
-   * 404s on some repos (e.g. asecurityteam/app-management-data — see
-   * https://api.bitbucket.org/2.0/repositories/asecurityteam/app-management-data/src/main).
-   * Resolving to the actual commit hash from `branches[].target.hash`
-   * is universally accepted and avoids the ambiguity.
-   */
-  function branchTip(name: string): string {
-    return branches.find((b) => b.name === name)?.target.hash ?? name;
-  }
 
   async function changeBranch(name: string) {
     currentBranch = name;
@@ -109,9 +96,7 @@
     savingState = 'idle';
     saveMessage = '';
     try {
-      // Use the resolved commit hash for reads — branch names 404 against
-      // /src on some repos (see branchTip docstring).
-      const content = await getFileContent(workspace, repoSlug, branchTip(currentBranch), path);
+      const content = await getFileContent(workspace, repoSlug, currentBranch, path);
       originalContent = content;
       editorContent = content;
       commitMessage = `Update ${path}`;
@@ -266,11 +251,11 @@
   <div class="flex-1 grid grid-cols-[300px_1fr] min-h-0">
     <aside class="border-r overflow-auto bg-slate-50 p-2">
       {#if currentBranch}
-        {#key `${workspace}/${repoSlug}/${branchTip(currentBranch)}`}
+        {#key `${workspace}/${repoSlug}/${currentBranch}`}
           <FileTree
             workspace={workspace}
             repo={repoSlug}
-            commit={branchTip(currentBranch)}
+            commit={currentBranch}
             onOpenFile={openFile}
             activePath={openPath ?? undefined}
           />

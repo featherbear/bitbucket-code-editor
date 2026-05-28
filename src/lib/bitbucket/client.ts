@@ -285,10 +285,15 @@ export function getBranch(workspace: string, repo: string, branch: string) {
 export function listSrc(workspace: string, repo: string, commitOrBranch: string, path = '') {
   const cleaned = path.replace(/^\/+|\/+$/g, '');
   const segment = cleaned ? `/${cleaned.split('/').map(encodeURIComponent).join('/')}` : '';
+  // Bitbucket requires a **trailing slash** when listing a directory under
+  // /src/{ref}. Without it, the request 404s with "Resource not found"
+  // even for valid refs (confirmed via curl: GET /src/{hash} → 404, but
+  // GET /src/{hash}/ → 200). The redirect from /src includes the slash
+  // explicitly, which is the canonical hint.
   return fetchAllPages<SrcEntry>(
     `/repositories/${encodeURIComponent(workspace)}/${encodeURIComponent(
       repo
-    )}/src/${encodeURIComponent(commitOrBranch)}${segment}?pagelen=100`
+    )}/src/${encodeURIComponent(commitOrBranch)}${segment}/?pagelen=100`
   );
 }
 

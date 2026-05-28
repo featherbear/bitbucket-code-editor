@@ -88,6 +88,9 @@ See [PLAN.md → Architecture](./PLAN.md#architecture). When adding a new module
   path.
 - For file content, request `raw: true` — Bitbucket returns the file body, not
   JSON.
+- `/src/{ref}` requires a **trailing slash** when listing a directory
+  (including the repo root). `GET /src/{ref}` returns 404; `GET /src/{ref}/`
+  returns the listing. The `listSrc()` helper handles this — don't bypass it.
 - For commits, use the `commitFiles` helper. It builds a `multipart/form-data`
   body where each file is set as a `Blob` field named after the file path.
 - For PRs, use `createPullRequest`; do not assemble the JSON inline elsewhere.
