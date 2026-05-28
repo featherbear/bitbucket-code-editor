@@ -138,6 +138,29 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Reliable branch-protection detection via dry-run probe.
+  - Without `/user/permissions/repositories` (CHANGE-2770 — gone) and with
+    `/branch-restrictions` returning 403 to non-admin tokens, there was no
+    reliable way to predict whether a direct commit to a protected branch
+    would succeed. The UI showed "Direct write OK" optimistically, which
+    was misleading.
+  - New `probeDirectPush(workspace, repo, branch)` in
+    `src/lib/bitbucket/client.ts`. Trick: `POST /src` with no `files=`
+    field makes Bitbucket validate the *push* before it considers the
+    payload, so we get one of:
+      - 400 "Push access has been disabled for branch X" → `blocked`
+      - 400 about missing files / commit message         → `allowed`
+      - 401 / 403                                        → `blocked`
+      - anything else                                    → `unknown`
+    No commit is ever created.
+  - `planSave()` now uses the probe whenever `listBranchRestrictions` is
+    inaccessible (the common case for non-admin users), giving an
+    authoritative answer instead of guessing.
+  - The branch-protection badge in the repo editor now distinguishes
+    three states: **green** "Direct write OK" (verified), **slate**
+    "Direct write — unverified" (probe inconclusive — falls back to
+    optimistic), **amber** "PR required" (verified blocked). All badges
+    have a tooltip explaining what we know.
 - **2026-05-28** Three real-world bugs hit on `asecurityteam/app-management-data`:
   - `/src/main` → **404** because Bitbucket sometimes reports
     `repo.mainbranch.name` for a branch that doesn't actually exist

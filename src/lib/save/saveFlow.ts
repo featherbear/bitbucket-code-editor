@@ -6,6 +6,7 @@ import {
   getMyRepoPermission,
   listBranchRestrictions,
   evaluateBranchRestrictions,
+  probeDirectPush,
   BitbucketError,
   type BranchProtectionAssessment
 } from '$lib/bitbucket/client';
@@ -70,9 +71,20 @@ export async function planSave(workspace: string, repo: string, branch: string):
     };
   }
   if (rules === null) {
-    // Token isn't allowed to read branch restrictions. That's the common
-    // case for non-admin users; just go optimistic.
-    return { canWriteDirect: true, optimistic: true };
+    // Token isn't allowed to read branch restrictions. Probe with a
+    // dry-run POST /src to discover the truth without committing.
+    const probe = await probeDirectPush(workspace, repo, branch);
+    if (probe.status === 'blocked') {
+      return {
+        canWriteDirect: false,
+        reason: probe.reason ?? `Direct push to \`${branch}\` is blocked.`
+      };
+    }
+    if (probe.status === 'allowed') {
+      return { canWriteDirect: true };
+    }
+    // Unknown — fall through to optimistic.
+    return { canWriteDirect: true, optimistic: true, reason: probe.reason };
   }
   protection = evaluateBranchRestrictions(rules, branch);
 

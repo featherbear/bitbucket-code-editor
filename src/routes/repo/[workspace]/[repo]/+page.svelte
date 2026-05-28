@@ -258,9 +258,32 @@
       </select>
     </label>
     {#if plan}
-      <span class="text-xs px-2 py-0.5 rounded {plan.canWriteDirect ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
-        {plan.canWriteDirect ? 'Direct write OK' : plan.reason ?? 'PR required'}
+      {@const badgeClass = plan.canWriteDirect
+        ? plan.optimistic
+          ? 'bg-slate-100 text-slate-700'
+          : 'bg-green-100 text-green-800'
+        : 'bg-amber-100 text-amber-800'}
+      {@const badgeText = plan.canWriteDirect
+        ? plan.optimistic
+          ? 'Direct write — unverified'
+          : 'Direct write OK'
+        : 'PR required'}
+      <span
+        class="text-xs px-2 py-0.5 rounded {badgeClass}"
+        title={plan.reason ??
+          (plan.optimistic
+            ? 'We could not verify push permissions; will attempt direct commit and fall back to a PR if blocked.'
+            : plan.canWriteDirect
+              ? 'Verified that a direct commit will be accepted on this branch.'
+              : 'Direct push is blocked on this branch; saving will open a PR.')}
+      >
+        {badgeText}
       </span>
+      {#if !plan.canWriteDirect && plan.reason}
+        <span class="text-xs text-amber-700 truncate max-w-md" title={plan.reason}>
+          {plan.reason}
+        </span>
+      {/if}
     {/if}
   </div>
 

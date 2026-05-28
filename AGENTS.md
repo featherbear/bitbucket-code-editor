@@ -75,6 +75,12 @@ See [PLAN.md → Architecture](./PLAN.md#architecture). When adding a new module
     - `GET /2.0/repositories/{workspace}` for repo listing within a workspace.
     - There is no replacement for `/user/permissions/repositories`; treat
       "can write?" as unknown and use the optimistic-write + PR-fallback flow.
+- For "can I push to this branch?" detection (when `/branch-restrictions`
+  returns 403, which is common for non-admin tokens), use
+  `probeDirectPush()`. It does a dry-run `POST /src` with no files, so
+  Bitbucket validates the push permission and returns
+  `"Push access has been disabled for branch X"` if blocked, or a
+  missing-files validation error if allowed. No commit is ever created.
 - Pagination: use `fetchAllPages<T>(firstPath)` for endpoints that return
   `Paginated<T>` when you need the full list. **For any endpoint that may
   return more than ~100 items in the UI flow, prefer `streamAllPages<T>` (or
