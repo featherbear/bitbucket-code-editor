@@ -35,6 +35,7 @@
   let openPath = $state<string | null>(null);
   let originalContent = $state<string>('');
   let editorContent = $state<string>('');
+  let fileLoading = $state(false);
   let savingState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
   let saveMessage = $state<string>('');
   let commitMessage = $state<string>('');
@@ -110,6 +111,11 @@
     openPath = path;
     savingState = 'idle';
     saveMessage = '';
+    fileLoading = true;
+    // Wipe stale content while loading so the editor doesn't briefly
+    // show the previous file's text behind the overlay.
+    originalContent = '';
+    editorContent = '';
     try {
       // Resolve branch name → commit hash. Bitbucket's /src/{ref} endpoint
       // cannot parse branch names that contain a slash (e.g. `feature/foo`)
@@ -117,11 +123,16 @@
       // "Commit not found". Resolving to the actual commit hash sidesteps
       // the bug entirely (and is also fine for slash-free branches).
       const content = await getFileContent(workspace, repoSlug, branchTip(currentBranch), path);
+      // Guard against a race: if the user opened a different file while
+      // this one was loading, drop the late response.
+      if (openPath !== path) return;
       originalContent = content;
       editorContent = content;
       commitMessage = `Update ${path}`;
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      if (openPath === path) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (openPath === path) fileLoading = false;
     }
   }
 
@@ -314,17 +325,24 @@
       {:else}
         <div class="border-b px-3 py-2 flex items-center gap-2 bg-white">
           <span class="font-mono text-sm">{openPath}</span>
-          {#if isDirty()}
+          {#if fileLoading}
+            <span
+              class="inline-block w-3 h-3 border-2 border-bbblue border-t-transparent rounded-full animate-spin"
+              aria-label="Loading file"
+            ></span>
+            <span class="text-xs text-slate-500">Loading…</span>
+          {:else if isDirty()}
             <span class="text-xs text-amber-700">● unsaved</span>
           {/if}
           <input
             class="ml-auto border rounded px-2 py-1 text-sm w-72"
             placeholder="Commit message"
             bind:value={commitMessage}
+            disabled={fileLoading}
           />
           <button
             class="bg-bbblue text-white text-sm px-3 py-1 rounded disabled:opacity-60"
-            disabled={!isDirty() || savingState === 'saving'}
+            disabled={fileLoading || !isDirty() || savingState === 'saving'}
             onclick={attemptSave}
           >
             {savingState === 'saving' ? 'Saving…' : 'Save'}
@@ -338,8 +356,32 @@
             {/if}
           </div>
         {/if}
-        <div class="flex-1 min-h-0 p-2 bg-slate-50">
-          <CodeEditor bind:value={editorContent} filename={openPath} />
+        <!--
+          Hide the editor outright while loading rather than greying it
+          out. CodeMirror initializes from `value` on mount, so showing
+          it with empty content and then swapping in real content causes
+          a brief flash and an editor-history entry that records the
+          empty→real transition. Mounting after load is cleaner.
+        -->
+        <div class="flex-1 min-h-0 p-2 bg-slate-50 relative">
+          {#if fileLoading}
+            <div
+              class="absolute inset-0 flex items-center justify-center bg-slate-50 z-10"
+              aria-busy="true"
+            >
+              <div class="flex flex-col items-center gap-2 text-slate-500">
+                <span
+                  class="inline-block w-6 h-6 border-2 border-bbblue border-t-transparent rounded-full animate-spin"
+                  aria-hidden="true"
+                ></span>
+                <span class="text-sm">Loading {openPath}…</span>
+              </div>
+            </div>
+          {:else}
+            {#key openPath}
+              <CodeEditor bind:value={editorContent} filename={openPath} />
+            {/key}
+          {/if}
         </div>
       {/if}
     </div>
