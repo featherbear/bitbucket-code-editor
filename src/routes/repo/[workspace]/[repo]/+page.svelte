@@ -149,18 +149,29 @@
   }
 
   function isDirty() {
-    // See note on `userHasEdited` above for why we don't rely on a
-    // string comparison.
-    return openPath !== null && userHasEdited && editorContent !== originalContent;
+    if (openPath === null || !userHasEdited) return false;
+    return normaliseForCompare(editorContent) !== normaliseForCompare(originalContent);
+  }
+
+  /**
+   * Strip differences CodeMirror introduces when it builds a doc from
+   * a raw string: CRLF/CR are folded to LF, and the comparison is
+   * insensitive to a single trailing newline. Without this, freshly
+   * loaded files with Windows-style line endings or no trailing newline
+   * would compare unequal to their editor-rendered form and falsely
+   * flag as dirty.
+   */
+  function normaliseForCompare(s: string): string {
+    return s.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
   }
 
   function handleEditorChange(next: string) {
-    if (!userHasEdited && next !== originalContent) {
-      userHasEdited = true;
-      // Seed a friendly default commit message on first edit. The user
-      // can edit it before saving.
-      if (!commitMessage && openPath) commitMessage = `Update ${openPath}`;
-    }
+    if (userHasEdited) return;
+    if (normaliseForCompare(next) === normaliseForCompare(originalContent)) return;
+    userHasEdited = true;
+    // Seed a friendly default commit message on first edit. The user
+    // can edit it before saving.
+    if (!commitMessage && openPath) commitMessage = `Update ${openPath}`;
   }
 
   async function attemptSave() {
