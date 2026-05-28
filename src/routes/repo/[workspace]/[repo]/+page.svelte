@@ -63,7 +63,28 @@
     try {
       repo = await getRepository(workspace, repoSlug);
       branches = await listBranches(workspace, repoSlug);
-      currentBranch = repo.mainbranch?.name ?? branches[0]?.name ?? '';
+      // Bitbucket sometimes reports `mainbranch.name` for a branch that no
+      // longer exists (e.g. the repo's HEAD was renamed but the
+      // `mainbranch` field on the repo object wasn't updated, or the
+      // branch was deleted). Validate against the actual branches list
+      // before using it — otherwise the file tree fetch would 404 against
+      // `/src/{nonexistent-branch}`.
+      const branchNames = new Set(branches.map((b) => b.name));
+      const preferred = repo.mainbranch?.name;
+      if (preferred && branchNames.has(preferred)) {
+        currentBranch = preferred;
+      } else {
+        currentBranch = branches[0]?.name ?? '';
+        if (preferred && !branchNames.has(preferred)) {
+          // Surface a non-blocking warning so the user knows we picked
+          // a different branch than the repo's declared default.
+          error = `Default branch "${preferred}" does not exist; using "${currentBranch}" instead.`;
+        }
+      }
+      if (!currentBranch) {
+        error = 'This repository has no branches yet.';
+        return;
+      }
       plan = await planSave(workspace, repoSlug, currentBranch);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);

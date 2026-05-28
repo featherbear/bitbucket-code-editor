@@ -312,18 +312,25 @@ export function getFileContent(
  * Return the authenticated user's effective permission on a repo, or `null`
  * if it can't be determined.
  *
- * **Important:** `GET /user/permissions/repositories` was removed under
- * Atlassian's CHANGE-2770 and Bitbucket has explicitly said no equivalent
- * cross-workspace replacement will be provided. We still try the legacy
- * endpoint for backwards compatibility, but we now expect it to fail with
- * 410 Gone on most deployments — that simply means we can't pre-check
- * permission. The save flow handles `null` by attempting a direct commit
- * first and falling back to the PR flow on any 403/branch-restriction error.
+ * **Currently a no-op (returns `null`).** `GET /user/permissions/repositories`
+ * was removed under Atlassian's CHANGE-2770 — every call now returns
+ * 410 Gone — and Bitbucket has explicitly said no equivalent
+ * cross-workspace replacement will be provided. Rather than make a guaranteed-
+ * failing network call on every page load (which spams the console and
+ * dev-tools), we short-circuit to `null` and let the save flow rely on:
+ *   1. Branch-restriction inspection (`listBranchRestrictions`), and
+ *   2. Optimistic-write + PR-on-failure as the ultimate fallback.
+ *
+ * The function is kept (rather than deleted) so that callers can opt back
+ * in to the live check by flipping `USE_LEGACY_PERMISSION_CHECK` if Atlassian
+ * ever ships a replacement endpoint.
  */
+const USE_LEGACY_PERMISSION_CHECK = false;
 export async function getMyRepoPermission(
   workspace: string,
   repo: string
 ): Promise<'admin' | 'write' | 'read' | null> {
+  if (!USE_LEGACY_PERMISSION_CHECK) return null;
   const fullName = `${workspace}/${repo}`;
   const q = encodeURIComponent(`repository.full_name="${fullName}"`);
   try {
@@ -332,10 +339,6 @@ export async function getMyRepoPermission(
     );
     return data.values[0]?.permission ?? null;
   } catch (e) {
-    // Either:
-    //  - 410 Gone (CHANGE-2770) — the endpoint has been removed.
-    //  - 401/403 scope error — token lacks read:user:bitbucket.
-    // In both cases we let the save flow attempt-then-fallback.
     if (isDeprecatedEndpointError(e) || isScopeError(e)) return null;
     throw e;
   }
@@ -349,17 +352,34 @@ export async function getMyRepoPermission(
  * needing workspace-admin scope. Combine with `evaluateBranchRestrictions`
  * to predict whether `branch` is push-protected.
  *
- * Requires only `read:repository:bitbucket`. Returns an empty array if the
- * repo has no rules.
+ * **Permission note:** In practice many Bitbucket Cloud repos return
+ * `403 Forbidden` here for non-admin tokens — Atlassian's docs say
+ * `read:repository:bitbucket` should be enough, but real-world enforcement
+ * is stricter (per-repo policy: "Only users with admin permission for the
+ * repository may access this resource" on related permission endpoints).
+ * We treat 403 as "we don't know the rules" and return `null` so the
+ * caller can fall back to optimistic write + PR-on-failure.
+ *
+ * Returns `null` when restrictions can't be read, or an array (possibly
+ * empty) when they can.
  */
-export function listBranchRestrictions(
+export async function listBranchRestrictions(
   workspace: string,
   repo: string
-): Promise<BranchRestriction[]> {
+): Promise<BranchRestriction[] | null> {
   const path = `/repositories/${encodeURIComponent(workspace)}/${encodeURIComponent(
     repo
   )}/branch-restrictions?pagelen=100`;
-  return fetchAllPages<BranchRestriction>(path);
+  try {
+    return await fetchAllPages<BranchRestriction>(path);
+  } catch (e) {
+    if (e instanceof BitbucketError && (e.status === 403 || e.status === 401)) {
+      // Token lacks the per-repo admin scope to read branch policies.
+      // That's expected for most users; fall back to optimistic write.
+      return null;
+    }
+    throw e;
+  }
 }
 
 /**

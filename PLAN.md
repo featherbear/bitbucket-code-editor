@@ -138,6 +138,22 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Three real-world bugs hit on `asecurityteam/app-management-data`:
+  - `/src/main` → **404** because Bitbucket sometimes reports
+    `repo.mainbranch.name` for a branch that doesn't actually exist
+    (e.g. a stale default branch). `loadRepo()` in the repo editor route
+    now validates `mainbranch.name` against the live branches list and
+    falls back to `branches[0]` with a non-blocking warning. Also handles
+    the "no branches at all" case.
+  - `/user/permissions/repositories` → **410 Gone** is now a guaranteed
+    failure post-CHANGE-2770, so the noisy network call was removed.
+    `getMyRepoPermission()` is kept but short-circuited to `null` via a
+    `USE_LEGACY_PERMISSION_CHECK` const (flip it if Atlassian ever ships
+    a replacement).
+  - `/branch-restrictions` → **403 Forbidden** for non-admin tokens (per-repo
+    policy that Atlassian's docs don't mention). `listBranchRestrictions()`
+    now returns `null` instead of throwing on 403/401, and `planSave()`
+    treats `null` as "unknown — go optimistic" rather than blocking.
 - **2026-05-28** Repo list now streams progressively with a progress counter.
   - `streamAllPages<T>()` and `streamRepositories()` added — async generators
     that yield each page from `bbFetch` as it arrives. `AbortSignal` support

@@ -55,12 +55,12 @@ export async function planSave(workspace: string, repo: string, branch: string):
   //    protected branches post-CHANGE-2770: it doesn't need workspace-admin
   //    scope and tells us what's blocked, why, and for whom.
   let protection: BranchProtectionAssessment | undefined;
+  let rules: Awaited<ReturnType<typeof listBranchRestrictions>>;
   try {
-    const rules = await listBranchRestrictions(workspace, repo);
-    protection = evaluateBranchRestrictions(rules, branch);
+    rules = await listBranchRestrictions(workspace, repo);
   } catch (e) {
-    // If we can't fetch restrictions (e.g. token lacks the scope), fall
-    // through to optimistic-write. The commit attempt is still safe.
+    // Network/transport failure — not a 403 (those are already mapped to
+    // null inside listBranchRestrictions). Fall through to optimistic-write.
     return {
       canWriteDirect: true,
       optimistic: true,
@@ -69,6 +69,12 @@ export async function planSave(workspace: string, repo: string, branch: string):
       }). Will try direct commit and fall back to a PR if rejected.`
     };
   }
+  if (rules === null) {
+    // Token isn't allowed to read branch restrictions. That's the common
+    // case for non-admin users; just go optimistic.
+    return { canWriteDirect: true, optimistic: true };
+  }
+  protection = evaluateBranchRestrictions(rules, branch);
 
   if (protection.pushProtected) {
     return {
