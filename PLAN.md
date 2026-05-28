@@ -138,6 +138,17 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Added missing `read:user:bitbucket` scope to the prefilled token
+  link — it's required by `/user/permissions/repositories` (used by `planSave`
+  to detect direct-write rights). Without it, the call 403'd with
+  "Your credentials lack one or more required privilege scopes." Also:
+  - `BitbucketError` now decorates the message with the requested path so the
+    failing endpoint is visible in the UI.
+  - Added `isScopeError(e)` helper.
+  - `getMyRepoPermission` swallows scope errors and returns `null` so the rest
+    of the app keeps working when the user opts out of `read:user:bitbucket`;
+    the actual commit attempt still surfaces a real permission error and
+    triggers the PR fallback.
 - **2026-05-28** Fixed `selectedScopes` encoding — Atlassian expects a URI-encoded
   JSON-stringified array of scope strings, not a comma-separated list. Updated
   `buildTokenCreateUrl` and the README's documentation link accordingly.

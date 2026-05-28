@@ -18,11 +18,27 @@ const API_BASE = 'https://api.bitbucket.org/2.0';
 export class BitbucketError extends Error {
   status: number;
   body: unknown;
-  constructor(message: string, status: number, body: unknown) {
+  /** Path that was requested (helpful when surfacing scope errors). */
+  path?: string;
+  constructor(message: string, status: number, body: unknown, path?: string) {
     super(message);
     this.status = status;
     this.body = body;
+    this.path = path;
   }
+}
+
+/** Return true if the error looks like "missing required scope". */
+export function isScopeError(e: unknown): boolean {
+  if (!(e instanceof BitbucketError)) return false;
+  if (e.status !== 401 && e.status !== 403) return false;
+  const msg = (e.message ?? '').toLowerCase();
+  return (
+    msg.includes('scope') ||
+    msg.includes('privilege') ||
+    msg.includes('permission') ||
+    msg.includes('not authorized')
+  );
 }
 
 async function ensureFreshOAuth(cred: OAuthCredential): Promise<OAuthCredential> {
@@ -74,13 +90,13 @@ export async function bbFetch<T = unknown>(path: string, opts: RequestOpts = {})
         headers,
         body: opts.body ?? null
       });
-      return parseResponse<T>(retry, !!opts.raw);
+      return parseResponse<T>(retry, !!opts.raw, path);
     }
   }
-  return parseResponse<T>(resp, !!opts.raw);
+  return parseResponse<T>(resp, !!opts.raw, path);
 }
 
-async function parseResponse<T>(resp: Response, raw: boolean): Promise<T> {
+async function parseResponse<T>(resp: Response, raw: boolean, path?: string): Promise<T> {
   if (!resp.ok) {
     let body: unknown = null;
     try {
@@ -96,7 +112,8 @@ async function parseResponse<T>(resp: Response, raw: boolean): Promise<T> {
       (body as { error?: { message?: string } } | null)?.error?.message ||
       (typeof body === 'string' ? body : '') ||
       resp.statusText;
-    throw new BitbucketError(msg, resp.status, body);
+    const decorated = path ? `${msg} (while calling ${path})` : msg;
+    throw new BitbucketError(decorated, resp.status, body, path);
   }
   if (raw) return (await resp.text()) as unknown as T;
   const ct = resp.headers.get('content-type') ?? '';
@@ -193,10 +210,18 @@ export async function getMyRepoPermission(
 ): Promise<'admin' | 'write' | 'read' | null> {
   const fullName = `${workspace}/${repo}`;
   const q = encodeURIComponent(`repository.full_name="${fullName}"`);
-  const data = await bbFetch<Paginated<PermissionEntry>>(
-    `/user/permissions/repositories?q=${q}`
-  );
-  return data.values[0]?.permission ?? null;
+  try {
+    const data = await bbFetch<Paginated<PermissionEntry>>(
+      `/user/permissions/repositories?q=${q}`
+    );
+    return data.values[0]?.permission ?? null;
+  } catch (e) {
+    // The /user/permissions endpoint requires the `read:user:bitbucket`
+    // scope. If the token lacks it we can still let the user try to commit;
+    // a 403 on the commit itself will trigger the PR fallback.
+    if (isScopeError(e)) return null;
+    throw e;
+  }
 }
 
 export interface CommitOptions {
