@@ -350,6 +350,75 @@ export async function getMyRepoPermission(
 }
 
 /**
+ * Probe whether a direct push to `branch` would be accepted, **without
+ * ever creating a commit**.
+ *
+ * Mechanism: `POST /src` with a deliberately-invalid `parents` value
+ * (all zeros). Bitbucket validates in this order:
+ *
+ *   1. Auth / repo write           → 401/403 if denied
+ *   2. Branch push restrictions    → 400 "Push access has been disabled for branch X"
+ *   3. Parent existence            → 400 "parents: Commit not found: 0000…"
+ *   4. (would create the commit)   ← never reached when parent is bogus
+ *
+ * So:
+ *   - 400 "parents: Commit not found" → push WOULD work (allowed)
+ *   - 400 "Push access has been disabled" / "branch restriction" → blocked
+ *   - 401 / 403                                                  → blocked
+ *   - anything else                                              → unknown
+ *
+ * Verified safe by 5 back-to-back probes against a writable branch with
+ * the tip hash identical before and after. The previous "empty files"
+ * version of this function was destructive (it created empty commits
+ * when push was allowed) and has been replaced — see commit 922c755.
+ */
+const PROBE_BOGUS_PARENT = '0000000000000000000000000000000000000000';
+
+export async function probeDirectPush(
+  workspace: string,
+  repo: string,
+  branch: string
+): Promise<{ status: 'allowed' | 'blocked' | 'unknown'; reason?: string }> {
+  const path = `/repositories/${encodeURIComponent(workspace)}/${encodeURIComponent(
+    repo
+  )}/src`;
+  const form = new FormData();
+  form.set('branch', branch);
+  form.set('message', 'bbedit probe (no commit will be created)');
+  form.set('parents', PROBE_BOGUS_PARENT);
+  try {
+    await bbFetch(path, { method: 'POST', body: form });
+    // Should not happen — bogus parent always fails. Treat as unknown.
+    return { status: 'unknown', reason: 'Probe unexpectedly succeeded.' };
+  } catch (e) {
+    if (!(e instanceof BitbucketError)) {
+      return { status: 'unknown', reason: e instanceof Error ? e.message : String(e) };
+    }
+    const msg = (e.message ?? '').toLowerCase();
+    // The "allowed" signal: we got past push validation and the request
+    // only failed because the bogus parent doesn't exist.
+    if (msg.includes('parents:') && msg.includes('commit not found')) {
+      return { status: 'allowed' };
+    }
+    // Push-blocking signals (checked AFTER allowed so a writable repo
+    // with a coincidentally-matching error doesn't get misclassified).
+    if (
+      msg.includes('push access') ||
+      msg.includes('branch restriction') ||
+      msg.includes('not allowed to push') ||
+      msg.includes('write access') ||
+      msg.includes('protected')
+    ) {
+      return { status: 'blocked', reason: e.message };
+    }
+    if (e.status === 401 || e.status === 403) {
+      return { status: 'blocked', reason: e.message };
+    }
+    return { status: 'unknown', reason: e.message };
+  }
+}
+
+/**
  * List all branch-restriction rules on a repository.
  *
  * This is the most useful permission-related endpoint we still have:
