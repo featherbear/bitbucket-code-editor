@@ -57,21 +57,28 @@ pnpm build
 > longer issues new app passwords, and on **June 9, 2026** all remaining app passwords stop
 > working. Use an API token instead.
 
+**Fastest path (one click):** open the connect screen's **"Create API token (prefilled
+scopes)"** button. It deep-links to Atlassian's
+[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=read:account,read:workspace:bitbucket,read:project:bitbucket,read:repository:bitbucket,write:repository:bitbucket,read:pullrequest:bitbucket,write:pullrequest:bitbucket)
+dialog with the **Bitbucket** app and all required scopes already selected. Pick a name + expiry,
+hit **Create**, copy the token, paste it back into the app.
+
+**Manual path:**
+
 1. Go to <https://id.atlassian.com/manage-profile/security/api-tokens>.
 2. Click **Create API token with scopes**.
 3. Name it (e.g. *Bitbucket Editor*), pick an expiry, and select **Bitbucket** as the app.
 4. Grant at minimum:
    - `read:account`
+   - `read:workspace:bitbucket`
+   - `read:project:bitbucket`
    - `read:repository:bitbucket`
    - `write:repository:bitbucket`
    - `read:pullrequest:bitbucket`
    - `write:pullrequest:bitbucket`
-
-   Add `admin:repository:bitbucket` only if you also want the in-app permission badge to
-   reflect admin rights.
 5. Copy the token (it's shown only once).
 6. On the connect screen, choose the **API Token** tab and enter:
-   - **Username** → your **Atlassian account email** (found under *Email aliases* in your
+   - **Email** → your **Atlassian account email** (found under *Email aliases* in your
      Bitbucket personal settings) — **not** your Bitbucket username.
    - **Token** → the API token you just created.
 

@@ -91,6 +91,9 @@ src/
 - [x] Switched from npm to pnpm
 - [x] Migrated UI/docs off deprecated app passwords to API tokens with scopes
 - [x] README with both auth setups
+- [x] Deep-link to Atlassian's "Create API token with scopes" dialog with Bitbucket
+      app + required scopes prefilled (`src/lib/auth/tokenSetup.ts`)
+- [x] Email-vs-username inline hint on the connect form
 
 ## Backlog (no commitment, in rough priority)
 
@@ -135,6 +138,9 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Added one-click "Create API token (prefilled scopes)" deep-link
+  (`tokenSetup.ts`) using Atlassian's `autofillToken` / `appId` / `selectedScopes` /
+  `expiryDays` query params. Added inline email-vs-username warning on the connect form.
 - **2026-05-28** Migrated auth UI/docs from app passwords → API tokens with scopes.
   Renamed `appPassword.ts` → `basicAuth.ts`; updated connect screen and README.
 - **2026-05-28** Switched package manager from npm to pnpm; added `.npmrc`.

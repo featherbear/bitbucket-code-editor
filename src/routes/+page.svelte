@@ -4,6 +4,11 @@
   import { makeApiTokenCredential } from '$lib/auth/basicAuth';
   import { beginOAuth, defaultRedirectUri, recalledClientId } from '$lib/auth/oauthPkce';
   import { getCurrentUser } from '$lib/bitbucket/client';
+  import {
+    BITBUCKET_SCOPES,
+    buildTokenCreateUrl,
+    BITBUCKET_TOKENS_FALLBACK_URL
+  } from '$lib/auth/tokenSetup';
   import { onMount } from 'svelte';
 
   let tab: 'token' | 'oauth' = $state('token');
@@ -12,6 +17,15 @@
   let clientId = $state('');
   let busy = $state(false);
   let error = $state<string | null>(null);
+
+  const tokenSetupUrl = buildTokenCreateUrl({
+    appId: 'bitbucket',
+    scopes: BITBUCKET_SCOPES,
+    expiryDays: 'max'
+  });
+
+  const emailLooksValid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
+  const showEmailHint = $derived(email.length > 0 && !emailLooksValid);
 
   onMount(() => {
     const cid = recalledClientId();
@@ -84,6 +98,39 @@
       <em>API tokens with scopes</em>. New app passwords can no longer be created, and existing
       ones stop working on <strong>June 9, 2026</strong>. Use an API token here.
     </div>
+
+    <div class="bg-slate-50 border border-slate-200 rounded p-3 mb-4 text-xs space-y-2">
+      <p class="font-medium text-slate-900 text-sm">Need a token? Use the prefilled link:</p>
+      <a
+        class="inline-flex items-center gap-1 bg-bbblue text-white px-3 py-1.5 rounded hover:bg-blue-700"
+        href={tokenSetupUrl}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Create API token (prefilled scopes) ↗
+      </a>
+      <p class="text-slate-600">
+        Opens Atlassian's <em>Create API token with scopes</em> dialog with the Bitbucket app and
+        the scopes this app needs already selected. Pick an expiry, name it, hit <strong>Create</strong>,
+        then copy the token back here.
+      </p>
+      <details class="text-slate-600">
+        <summary class="cursor-pointer">Which scopes get prefilled?</summary>
+        <ul class="list-disc pl-5 mt-1 space-y-0.5 font-mono">
+          {#each BITBUCKET_SCOPES as s}
+            <li>{s}</li>
+          {/each}
+        </ul>
+        <p class="mt-2 not-italic">
+          If the link doesn't prefill (older Atlassian UI), open
+          <a class="underline text-bbblue" href={BITBUCKET_TOKENS_FALLBACK_URL} target="_blank" rel="noreferrer">
+            the manual page
+          </a>
+          and tick those scopes yourself.
+        </p>
+      </details>
+    </div>
+
     <form class="space-y-3" onsubmit={(e) => { e.preventDefault(); connectApiToken(); }}>
       <label class="block">
         <span class="text-sm font-medium">Atlassian account email</span>
@@ -95,9 +142,16 @@
           required
           placeholder="you@example.com"
         />
-        <span class="text-xs text-slate-500 mt-1 block">
-          Use the email shown under <em>Email aliases</em> in your Bitbucket personal settings.
-        </span>
+        {#if showEmailHint}
+          <span class="text-xs text-amber-700 mt-1 block">
+            ⚠️ API tokens authenticate with your <strong>Atlassian account email</strong>, not your
+            Bitbucket username. Find it under <em>Email aliases</em> in your Bitbucket personal settings.
+          </span>
+        {:else}
+          <span class="text-xs text-slate-500 mt-1 block">
+            Use the email shown under <em>Email aliases</em> in your Bitbucket personal settings.
+          </span>
+        {/if}
       </label>
       <label class="block">
         <span class="text-sm font-medium">API token</span>
@@ -108,16 +162,6 @@
           autocomplete="current-password"
           required
         />
-        <span class="text-xs text-slate-500 mt-1 block">
-          Create one at
-          <a class="text-bbblue underline" href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noreferrer">
-            Atlassian account → Security → API tokens
-          </a>
-          via <em>Create API token with scopes</em>, select <strong>Bitbucket</strong> as the app, and grant at minimum
-          <code>read:account</code>, <code>read:repository:bitbucket</code>,
-          <code>write:repository:bitbucket</code>, <code>read:pullrequest:bitbucket</code> and
-          <code>write:pullrequest:bitbucket</code>.
-        </span>
       </label>
       <button
         type="submit"
