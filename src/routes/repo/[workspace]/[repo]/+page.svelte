@@ -36,6 +36,14 @@
   let originalContent = $state<string>('');
   let editorContent = $state<string>('');
   let fileLoading = $state(false);
+  /**
+   * True after the user has typed at least one character in the current
+   * file. We can't rely on `editorContent !== originalContent` because
+   * CodeMirror normalises whitespace (line endings, trailing newlines)
+   * on document construction, which would falsely flag a freshly-loaded
+   * file as dirty. Track explicit user input instead.
+   */
+  let userHasEdited = $state(false);
   let savingState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
   let saveMessage = $state<string>('');
   let commitMessage = $state<string>('');
@@ -98,6 +106,7 @@
     openPath = null;
     originalContent = '';
     editorContent = '';
+    userHasEdited = false;
     plan = await planSave(workspace, repoSlug, currentBranch);
   }
 
@@ -112,6 +121,8 @@
     savingState = 'idle';
     saveMessage = '';
     fileLoading = true;
+    userHasEdited = false;
+    commitMessage = '';
     // Wipe stale content while loading so the editor doesn't briefly
     // show the previous file's text behind the overlay.
     originalContent = '';
@@ -128,7 +139,8 @@
       if (openPath !== path) return;
       originalContent = content;
       editorContent = content;
-      commitMessage = `Update ${path}`;
+      // Leave commitMessage blank until the user starts editing so the
+      // commit-message box doesn't even appear on a pristine open.
     } catch (e) {
       if (openPath === path) error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -137,7 +149,18 @@
   }
 
   function isDirty() {
-    return openPath !== null && editorContent !== originalContent;
+    // See note on `userHasEdited` above for why we don't rely on a
+    // string comparison.
+    return openPath !== null && userHasEdited && editorContent !== originalContent;
+  }
+
+  function handleEditorChange(next: string) {
+    if (!userHasEdited && next !== originalContent) {
+      userHasEdited = true;
+      // Seed a friendly default commit message on first edit. The user
+      // can edit it before saving.
+      if (!commitMessage && openPath) commitMessage = `Update ${openPath}`;
+    }
   }
 
   async function attemptSave() {
@@ -268,34 +291,6 @@
         {/each}
       </select>
     </label>
-    {#if plan}
-      {@const badgeClass = plan.canWriteDirect
-        ? plan.optimistic
-          ? 'bg-slate-100 text-slate-700'
-          : 'bg-green-100 text-green-800'
-        : 'bg-amber-100 text-amber-800'}
-      {@const badgeText = plan.canWriteDirect
-        ? plan.optimistic
-          ? 'Direct write — unverified'
-          : 'Direct write OK'
-        : 'PR required'}
-      <span
-        class="text-xs px-2 py-0.5 rounded {badgeClass}"
-        title={plan.reason ??
-          (plan.optimistic
-            ? 'We could not verify push permissions; will attempt direct commit and fall back to a PR if blocked.'
-            : plan.canWriteDirect
-              ? 'Verified that a direct commit will be accepted on this branch.'
-              : 'Direct push is blocked on this branch; saving will open a PR.')}
-      >
-        {badgeText}
-      </span>
-      {#if !plan.canWriteDirect && plan.reason}
-        <span class="text-xs text-amber-700 truncate max-w-md" title={plan.reason}>
-          {plan.reason}
-        </span>
-      {/if}
-    {/if}
   </div>
 
   {#if error}
@@ -334,19 +329,28 @@
           {:else if isDirty()}
             <span class="text-xs text-amber-700">● unsaved</span>
           {/if}
-          <input
-            class="ml-auto border rounded px-2 py-1 text-sm w-72"
-            placeholder="Commit message"
-            bind:value={commitMessage}
-            disabled={fileLoading}
-          />
-          <button
-            class="bg-bbblue text-white text-sm px-3 py-1 rounded disabled:opacity-60"
-            disabled={fileLoading || !isDirty() || savingState === 'saving'}
-            onclick={attemptSave}
-          >
-            {savingState === 'saving' ? 'Saving…' : 'Save'}
-          </button>
+          {#if isDirty() && !fileLoading}
+            <div class="ml-auto flex items-center gap-2">
+              <div class="flex flex-col items-end">
+                <input
+                  class="border rounded px-2 py-1 text-sm w-72"
+                  placeholder="Commit message"
+                  bind:value={commitMessage}
+                />
+                <span class="text-[10px] text-slate-500 mt-0.5">
+                  Short summary of your change — becomes the commit subject.
+                </span>
+              </div>
+              <button
+                class="bg-bbblue text-white text-sm px-3 py-1 rounded disabled:opacity-60"
+                disabled={savingState === 'saving' || !commitMessage.trim()}
+                onclick={attemptSave}
+                title={!commitMessage.trim() ? 'Add a commit message to save' : ''}
+              >
+                {savingState === 'saving' ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          {/if}
         </div>
         {#if saveMessage}
           <div class="px-3 py-1 text-sm {savingState === 'error' ? 'text-red-700 bg-red-50' : 'text-green-800 bg-green-50'}">
@@ -379,7 +383,11 @@
             </div>
           {:else}
             {#key openPath}
-              <CodeEditor bind:value={editorContent} filename={openPath} />
+              <CodeEditor
+                bind:value={editorContent}
+                filename={openPath}
+                onChange={handleEditorChange}
+              />
             {/key}
           {/if}
         </div>
