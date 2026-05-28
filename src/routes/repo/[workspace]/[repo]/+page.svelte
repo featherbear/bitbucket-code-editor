@@ -1,0 +1,347 @@
+<script lang="ts">
+  import { page } from '$app/stores';
+  import { onMount } from 'svelte';
+  import { credential } from '$lib/auth/store';
+  import { goto } from '$app/navigation';
+  import {
+    getRepository,
+    listBranches,
+    getFileContent,
+    BitbucketError
+  } from '$lib/bitbucket/client';
+  import type { Branch, Repository } from '$lib/bitbucket/types';
+  import FileTree from '$lib/components/FileTree.svelte';
+  import CodeEditor from '$lib/editor/CodeEditor.svelte';
+  import {
+    planSave,
+    commitDirect,
+    commitViaPullRequest,
+    isBranchRestrictionError,
+    suggestNewBranchName,
+    type SavePlan
+  } from '$lib/save/saveFlow';
+
+  let workspace = $derived($page.params.workspace);
+  let repoSlug = $derived($page.params.repo);
+
+  let repo = $state<Repository | null>(null);
+  let branches = $state<Branch[]>([]);
+  let currentBranch = $state<string>('');
+  let plan = $state<SavePlan | null>(null);
+  let error = $state<string | null>(null);
+  let loading = $state(false);
+
+  // Editor state
+  let openPath = $state<string | null>(null);
+  let originalContent = $state<string>('');
+  let editorContent = $state<string>('');
+  let savingState = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  let saveMessage = $state<string>('');
+  let commitMessage = $state<string>('');
+  let lastPrUrl = $state<string | null>(null);
+
+  // PR dialog
+  let prDialog = $state<{
+    open: boolean;
+    mode: 'required' | 'optional';
+    newBranch: string;
+    title: string;
+    description: string;
+  }>({ open: false, mode: 'optional', newBranch: '', title: '', description: '' });
+
+  onMount(async () => {
+    if (!$credential) {
+      goto('/');
+      return;
+    }
+    await loadRepo();
+  });
+
+  async function loadRepo() {
+    loading = true;
+    error = null;
+    try {
+      repo = await getRepository(workspace, repoSlug);
+      branches = await listBranches(workspace, repoSlug);
+      currentBranch = repo.mainbranch?.name ?? branches[0]?.name ?? '';
+      plan = await planSave(workspace, repoSlug, currentBranch);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function changeBranch(name: string) {
+    currentBranch = name;
+    openPath = null;
+    originalContent = '';
+    editorContent = '';
+    plan = await planSave(workspace, repoSlug, currentBranch);
+  }
+
+  async function openFile(path: string) {
+    if (editorContent !== originalContent && openPath) {
+      const ok = confirm(
+        `You have unsaved changes in ${openPath}. Discard and open ${path}?`
+      );
+      if (!ok) return;
+    }
+    openPath = path;
+    savingState = 'idle';
+    saveMessage = '';
+    try {
+      const content = await getFileContent(workspace, repoSlug, currentBranch, path);
+      originalContent = content;
+      editorContent = content;
+      commitMessage = `Update ${path}`;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function isDirty() {
+    return openPath !== null && editorContent !== originalContent;
+  }
+
+  async function attemptSave() {
+    if (!openPath) return;
+    if (!commitMessage.trim()) {
+      saveMessage = 'Commit message is required.';
+      savingState = 'error';
+      return;
+    }
+    savingState = 'saving';
+    saveMessage = '';
+    lastPrUrl = null;
+    const ctx = {
+      workspace,
+      repo: repoSlug,
+      branch: currentBranch,
+      path: openPath,
+      content: editorContent,
+      message: commitMessage.trim()
+    };
+
+    // Try direct if planned, otherwise jump straight to PR.
+    if (plan?.canWriteDirect) {
+      try {
+        await commitDirect(ctx);
+        originalContent = editorContent;
+        savingState = 'saved';
+        saveMessage = `Committed to ${currentBranch}.`;
+        // Offer to create a PR from this branch.
+        prDialog = {
+          open: true,
+          mode: 'optional',
+          newBranch: currentBranch,
+          title: commitMessage,
+          description: ''
+        };
+        return;
+      } catch (e) {
+        if (isBranchRestrictionError(e)) {
+          openPrDialog('required');
+          return;
+        }
+        savingState = 'error';
+        saveMessage = e instanceof Error ? e.message : String(e);
+        return;
+      }
+    }
+    // Fall back to PR flow.
+    openPrDialog('required');
+  }
+
+  function openPrDialog(mode: 'required' | 'optional') {
+    prDialog = {
+      open: true,
+      mode,
+      newBranch: mode === 'required' ? suggestNewBranchName(openPath ?? 'change') : currentBranch,
+      title: commitMessage || `Update ${openPath ?? ''}`,
+      description: ''
+    };
+    savingState = 'idle';
+    saveMessage = '';
+  }
+
+  async function submitPrDialog() {
+    if (!openPath) return;
+    const ctx = {
+      workspace,
+      repo: repoSlug,
+      branch: currentBranch,
+      path: openPath,
+      content: editorContent,
+      message: commitMessage.trim() || `Update ${openPath}`
+    };
+    savingState = 'saving';
+    try {
+      if (prDialog.mode === 'required') {
+        const { prUrl, newBranch } = await commitViaPullRequest(
+          ctx,
+          prDialog.newBranch.trim(),
+          prDialog.title.trim(),
+          prDialog.description
+        );
+        originalContent = editorContent;
+        savingState = 'saved';
+        saveMessage = `Committed to ${newBranch} and opened PR.`;
+        lastPrUrl = prUrl;
+        // Refresh branches list.
+        branches = await listBranches(workspace, repoSlug);
+      } else {
+        // optional: create a PR FROM current branch (already committed direct).
+        const { createPullRequest } = await import('$lib/bitbucket/client');
+        const pr = await createPullRequest(workspace, repoSlug, {
+          title: prDialog.title.trim(),
+          description: prDialog.description,
+          source: currentBranch,
+          destination: repo?.mainbranch?.name ?? currentBranch
+        });
+        lastPrUrl = pr.links.html.href;
+        saveMessage = `PR created.`;
+      }
+      prDialog.open = false;
+    } catch (e) {
+      savingState = 'error';
+      saveMessage = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function cancelPrDialog() {
+    prDialog.open = false;
+  }
+</script>
+
+<section class="flex flex-col flex-1 min-h-0">
+  <div class="bg-white border-b px-4 py-2 flex items-center gap-3 text-sm">
+    <a href="/workspaces" class="text-bbblue hover:underline">← All repos</a>
+    {#if repo}
+      <span class="font-medium">{repo.full_name}</span>
+    {/if}
+    <label class="ml-4 flex items-center gap-2">
+      Branch:
+      <select
+        class="border rounded px-1 py-0.5"
+        value={currentBranch}
+        onchange={(e) => changeBranch((e.currentTarget as HTMLSelectElement).value)}
+      >
+        {#each branches as b}
+          <option value={b.name}>{b.name}</option>
+        {/each}
+      </select>
+    </label>
+    {#if plan}
+      <span class="text-xs px-2 py-0.5 rounded {plan.canWriteDirect ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
+        {plan.canWriteDirect ? 'Direct write OK' : plan.reason ?? 'PR required'}
+      </span>
+    {/if}
+  </div>
+
+  {#if error}
+    <div class="bg-red-50 border-b border-red-200 text-red-800 text-sm px-4 py-2">{error}</div>
+  {/if}
+
+  <div class="flex-1 grid grid-cols-[300px_1fr] min-h-0">
+    <aside class="border-r overflow-auto bg-slate-50 p-2">
+      {#if currentBranch}
+        {#key `${workspace}/${repoSlug}/${currentBranch}`}
+          <FileTree
+            workspace={workspace}
+            repo={repoSlug}
+            commit={currentBranch}
+            onOpenFile={openFile}
+            activePath={openPath ?? undefined}
+          />
+        {/key}
+      {/if}
+    </aside>
+
+    <div class="flex flex-col min-h-0">
+      {#if !openPath}
+        <div class="flex-1 flex items-center justify-center text-slate-500 text-sm">
+          Select a file from the tree to start editing.
+        </div>
+      {:else}
+        <div class="border-b px-3 py-2 flex items-center gap-2 bg-white">
+          <span class="font-mono text-sm">{openPath}</span>
+          {#if isDirty()}
+            <span class="text-xs text-amber-700">● unsaved</span>
+          {/if}
+          <input
+            class="ml-auto border rounded px-2 py-1 text-sm w-72"
+            placeholder="Commit message"
+            bind:value={commitMessage}
+          />
+          <button
+            class="bg-bbblue text-white text-sm px-3 py-1 rounded disabled:opacity-60"
+            disabled={!isDirty() || savingState === 'saving'}
+            onclick={attemptSave}
+          >
+            {savingState === 'saving' ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+        {#if saveMessage}
+          <div class="px-3 py-1 text-sm {savingState === 'error' ? 'text-red-700 bg-red-50' : 'text-green-800 bg-green-50'}">
+            {saveMessage}
+            {#if lastPrUrl}
+              · <a class="underline" href={lastPrUrl} target="_blank" rel="noreferrer">Open PR</a>
+            {/if}
+          </div>
+        {/if}
+        <div class="flex-1 min-h-0 p-2 bg-slate-50">
+          <CodeEditor bind:value={editorContent} filename={openPath} />
+        </div>
+      {/if}
+    </div>
+  </div>
+</section>
+
+{#if prDialog.open}
+  <div class="fixed inset-0 bg-black/30 flex items-center justify-center z-50">
+    <div class="bg-white rounded shadow-lg w-full max-w-md p-4 space-y-3">
+      <h2 class="font-semibold">
+        {prDialog.mode === 'required' ? 'Direct write blocked — create a PR' : 'Create a pull request?'}
+      </h2>
+      {#if prDialog.mode === 'required'}
+        <p class="text-xs text-slate-500">
+          Your change will be committed to a new branch and a pull request opened against
+          <code>{currentBranch}</code>.
+        </p>
+        <label class="block text-sm">
+          New branch name
+          <input class="w-full border rounded px-2 py-1 mt-1" bind:value={prDialog.newBranch} />
+        </label>
+      {:else}
+        <p class="text-xs text-slate-500">
+          Source: <code>{currentBranch}</code> · Destination:
+          <code>{repo?.mainbranch?.name ?? currentBranch}</code>
+        </p>
+      {/if}
+      <label class="block text-sm">
+        Title
+        <input class="w-full border rounded px-2 py-1 mt-1" bind:value={prDialog.title} />
+      </label>
+      <label class="block text-sm">
+        Description (optional)
+        <textarea
+          class="w-full border rounded px-2 py-1 mt-1 h-24"
+          bind:value={prDialog.description}
+        ></textarea>
+      </label>
+      <div class="flex justify-end gap-2 pt-2">
+        <button class="px-3 py-1 text-sm" onclick={cancelPrDialog}>
+          {prDialog.mode === 'optional' ? 'No thanks' : 'Cancel'}
+        </button>
+        <button
+          class="bg-bbblue text-white px-3 py-1 text-sm rounded"
+          onclick={submitPrDialog}
+          disabled={savingState === 'saving'}
+        >
+          {savingState === 'saving' ? 'Working…' : prDialog.mode === 'required' ? 'Commit & open PR' : 'Create PR'}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
