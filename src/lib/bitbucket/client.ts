@@ -10,7 +10,8 @@ import type {
   Branch,
   SrcEntry,
   PermissionEntry,
-  PullRequest
+  PullRequest,
+  BranchRestriction
 } from './types';
 
 const API_BASE = 'https://api.bitbucket.org/2.0';
@@ -266,6 +267,91 @@ export async function getMyRepoPermission(
     if (isDeprecatedEndpointError(e) || isScopeError(e)) return null;
     throw e;
   }
+}
+
+/**
+ * List all branch-restriction rules on a repository.
+ *
+ * This is the most useful permission-related endpoint we still have:
+ * it tells us which branches are protected (`push` kind, etc.) without
+ * needing workspace-admin scope. Combine with `evaluateBranchRestrictions`
+ * to predict whether `branch` is push-protected.
+ *
+ * Requires only `read:repository:bitbucket`. Returns an empty array if the
+ * repo has no rules.
+ */
+export function listBranchRestrictions(
+  workspace: string,
+  repo: string
+): Promise<BranchRestriction[]> {
+  const path = `/repositories/${encodeURIComponent(workspace)}/${encodeURIComponent(
+    repo
+  )}/branch-restrictions?pagelen=100`;
+  return fetchAllPages<BranchRestriction>(path);
+}
+
+/**
+ * Glob match helper for branch patterns. Bitbucket supports `*` (any chars
+ * except `/`) and `**` (any chars including `/`); we approximate that with
+ * a regex translation. Patterns are anchored.
+ */
+function branchMatchesGlob(branchName: string, pattern: string): boolean {
+  // Escape regex metachars except `*`, then translate `**` → `.*` and
+  // `*` → `[^/]*`. Order matters: do `**` first.
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  const regexBody = escaped
+    .replace(/\*\*/g, '__DOUBLESTAR__')
+    .replace(/\*/g, '[^/]*')
+    .replace(/__DOUBLESTAR__/g, '.*');
+  return new RegExp(`^${regexBody}$`).test(branchName);
+}
+
+export interface BranchProtectionAssessment {
+  /** True if at least one `push` (or stricter) rule applies to this branch. */
+  pushProtected: boolean;
+  /** True if a `restrict_merges` rule applies (PR-merge gating). */
+  mergeRestricted: boolean;
+  /** Rules that apply to this branch, for display. */
+  appliedRules: BranchRestriction[];
+}
+
+/**
+ * Decide whether a given branch is protected from direct pushes based on
+ * the repo's branch-restriction rules. We deliberately err on the side of
+ * "looks protected" — if there's an allow-list of users/groups, we can't
+ * confirm membership from a non-admin token, so we surface that the branch
+ * is protected and let the user choose to try anyway (the actual commit
+ * will succeed if they're on the list).
+ */
+export function evaluateBranchRestrictions(
+  rules: BranchRestriction[],
+  branchName: string,
+  branchTypeMap: Record<string, string[]> = {}
+): BranchProtectionAssessment {
+  const applies = (r: BranchRestriction): boolean => {
+    if (r.branch_match_kind === 'glob') {
+      return !!r.pattern && branchMatchesGlob(branchName, r.pattern);
+    }
+    if (r.branch_match_kind === 'branching_model' && r.branch_type) {
+      // We don't fetch the branching-model settings by default; the caller
+      // can pass a map of branch_type -> [globs] derived from
+      // GET /branching-model. Without that, conservatively say "applies"
+      // for the repo's main branch only.
+      const globs = branchTypeMap[r.branch_type];
+      if (!globs) return false;
+      return globs.some((g) => branchMatchesGlob(branchName, g));
+    }
+    return false;
+  };
+
+  const appliedRules = rules.filter(applies);
+  return {
+    pushProtected: appliedRules.some(
+      (r) => r.kind === 'push' || r.kind === 'force' || r.kind === 'delete'
+    ),
+    mergeRestricted: appliedRules.some((r) => r.kind === 'restrict_merges'),
+    appliedRules
+  };
 }
 
 export interface CommitOptions {

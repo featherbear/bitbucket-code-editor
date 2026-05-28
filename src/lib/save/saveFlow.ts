@@ -4,7 +4,10 @@ import {
   createPullRequest,
   getBranch,
   getMyRepoPermission,
-  BitbucketError
+  listBranchRestrictions,
+  evaluateBranchRestrictions,
+  BitbucketError,
+  type BranchProtectionAssessment
 } from '$lib/bitbucket/client';
 
 export interface SaveContext {
@@ -28,29 +31,59 @@ export interface SavePlan {
   optimistic?: boolean;
   /** User-visible reason if not. */
   reason?: string;
+  /** Branch-restriction details when the branch looks protected. */
+  protection?: BranchProtectionAssessment;
 }
 
 export async function planSave(workspace: string, repo: string, branch: string): Promise<SavePlan> {
+  // 1. Check explicit read-only permission first (cheap and definitive on the
+  //    rare deployments where /user/permissions/repositories still works).
+  let perm: 'admin' | 'write' | 'read' | null = null;
   try {
-    const perm = await getMyRepoPermission(workspace, repo);
-    if (perm === null) {
-      // Bitbucket removed the cross-workspace permission endpoint
-      // (CHANGE-2770). We can no longer pre-check, so optimistically allow
-      // direct write — the commit attempt will surface a real failure and
-      // the caller can fall back to the PR flow via isBranchRestrictionError.
-      return { canWriteDirect: true, optimistic: true };
-    }
-    if (perm === 'read') {
-      return { canWriteDirect: false, reason: 'You only have read permission on this repo.' };
-    }
-    // Even with write, branch may be protected; we'll discover that on first attempt.
-    return { canWriteDirect: true };
+    perm = await getMyRepoPermission(workspace, repo);
   } catch (e) {
     return {
       canWriteDirect: false,
       reason: e instanceof Error ? e.message : 'Permission check failed.'
     };
   }
+  if (perm === 'read') {
+    return { canWriteDirect: false, reason: 'You only have read permission on this repo.' };
+  }
+
+  // 2. Check branch-restriction rules. This is the *reliable* way to predict
+  //    protected branches post-CHANGE-2770: it doesn't need workspace-admin
+  //    scope and tells us what's blocked, why, and for whom.
+  let protection: BranchProtectionAssessment | undefined;
+  try {
+    const rules = await listBranchRestrictions(workspace, repo);
+    protection = evaluateBranchRestrictions(rules, branch);
+  } catch (e) {
+    // If we can't fetch restrictions (e.g. token lacks the scope), fall
+    // through to optimistic-write. The commit attempt is still safe.
+    return {
+      canWriteDirect: true,
+      optimistic: true,
+      reason: `Couldn't check branch protection (${
+        e instanceof Error ? e.message : String(e)
+      }). Will try direct commit and fall back to a PR if rejected.`
+    };
+  }
+
+  if (protection.pushProtected) {
+    return {
+      canWriteDirect: false,
+      protection,
+      reason: `Branch \`${branch}\` is push-protected by ${protection.appliedRules.length} rule(s); saving will open a PR instead.`
+    };
+  }
+
+  // 3. No protection rules apply. If we never got an explicit permission
+  //    (which is now the common case), we're optimistic.
+  if (perm === null) {
+    return { canWriteDirect: true, optimistic: true, protection };
+  }
+  return { canWriteDirect: true, protection };
 }
 
 export async function commitDirect(ctx: SaveContext): Promise<void> {

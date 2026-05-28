@@ -52,6 +52,17 @@
     <h2 class="font-semibold mb-2">Workspaces</h2>
     {#if loading && workspaces.length === 0}
       <p class="text-sm text-slate-500">Loading…</p>
+    {:else if !loading && workspaces.length === 0 && !error}
+      <div class="text-sm text-slate-600 space-y-2">
+        <p>No workspaces returned.</p>
+        <p class="text-xs">
+          This usually means the token is missing the
+          <code class="bg-slate-100 px-1 rounded">read:user:bitbucket</code> scope
+          (required for <code class="bg-slate-100 px-1 rounded">/user/workspaces</code>).
+          Re-create your API token with the prefilled link on the
+          <a class="text-bbblue underline" href="/">connect page</a>.
+        </p>
+      </div>
     {/if}
     <ul class="space-y-1">
       {#each workspaces as w}

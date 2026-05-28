@@ -138,6 +138,26 @@ src/
 
 ## Changelog
 
+- **2026-05-28** Empty `/workspaces` list + protected-branch detection.
+  - **Re-added `read:user:bitbucket`** to `BITBUCKET_SCOPES`. Although CHANGE-2770
+    removed `/user/permissions/repositories`, the *entire* `/user/*` family
+    (including the new `/user/workspaces`) still requires this scope.
+    Without it the call returns an empty list and the workspaces page
+    appears blank. Atlassian's "This API is not accessible by this
+    authentication mechanism" support article confirms the scope set
+    explicitly: `read:user:bitbucket` + `read:workspace:bitbucket`.
+  - The workspaces page now shows a helpful "missing scope?" hint
+    when the list comes back empty, with a link back to the connect screen
+    to re-create the token.
+  - New `listBranchRestrictions(ws, repo)` API call and
+    `evaluateBranchRestrictions(rules, branch)` helper. These give us a
+    reliable, non-admin way to predict whether a direct commit will be
+    rejected on the selected branch.
+  - `planSave()` now: (1) checks read-only permission if available,
+    (2) fetches branch restrictions and predicts protection up front,
+    (3) returns a `protection` field so the UI can explain *why* a branch
+    is protected (kind, pattern, rule count).
+  - Updated `SavePlan` shape — added `protection?: BranchProtectionAssessment`.
 - **2026-05-28** Migrated off Bitbucket Cloud APIs removed by **CHANGE-2770**:
   - `listWorkspaces()` now calls `/user/workspaces` (CHANGE-3022) instead of
     the deprecated `/workspaces` (which returns 410 Gone). A 404 fallback to

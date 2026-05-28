@@ -29,22 +29,25 @@ export const BITBUCKET_TOKENS_FALLBACK_URL =
  *
  * Why each scope:
  *   read:account                  — GET /user (display name/avatar)
- *   read:workspace:bitbucket      — GET /user/workspaces (CHANGE-3022)
+ *   read:user:bitbucket           — required by any `/user/*` endpoint,
+ *                                   including `/user/workspaces`. Atlassian's
+ *                                   own support article calls this out:
+ *                                   "Basic Auth … an API token that has at
+ *                                    least the scopes read:user:bitbucket and
+ *                                    read:workspace:bitbucket."
+ *                                   Without it, `/user/workspaces` returns an
+ *                                   empty list (or 401 depending on token).
+ *   read:workspace:bitbucket      — read workspace metadata
  *   read:project:bitbucket        — Workspace projects appear in repo listings
- *   read:repository:bitbucket     — GET /repositories/{ws}, /refs/branches, /src
+ *   read:repository:bitbucket     — GET /repositories/{ws}, /refs/branches,
+ *                                   /src, /branch-restrictions
  *   write:repository:bitbucket    — POST /src (commits), POST /refs/branches
  *   read:pullrequest:bitbucket    — Read PR metadata (for the optional PR step)
  *   write:pullrequest:bitbucket   — POST /pullrequests
- *
- * Notes:
- *   `read:user:bitbucket` (gating `/user/permissions/repositories`) is
- *   intentionally NOT requested anymore. That endpoint was removed by
- *   Atlassian's CHANGE-2770 with no equivalent replacement, so the scope
- *   no longer buys us anything. The save flow now optimistically tries a
- *   direct commit and falls back to a PR on permission failure.
  */
 export const BITBUCKET_SCOPES = [
   'read:account',
+  'read:user:bitbucket',
   'read:workspace:bitbucket',
   'read:project:bitbucket',
   'read:repository:bitbucket',

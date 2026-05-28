@@ -58,3 +58,33 @@ export interface ApiError {
   type: 'error';
   error: { message: string; detail?: string };
 }
+
+/**
+ * A single branch-restriction rule, as returned by
+ * `GET /repositories/{ws}/{repo}/branch-restrictions`.
+ *
+ * `kind` controls *what* is restricted: `push`, `delete`, `force`,
+ * `restrict_merges`, and a number of merge-check kinds
+ * (`require_approvals_to_merge`, etc.). Only the destructive kinds matter for
+ * predicting whether a direct commit will be rejected.
+ *
+ * `branch_match_kind` is either `glob` (in which case `pattern` is a glob like
+ * `release/*` or `main`) or `branching_model` (in which case `branch_type`
+ * names a branch class like `feature`, `release`, …).
+ *
+ * `users`/`groups` are the *allow-list*: if a `push` restriction has a
+ * non-empty `users` list and the current user's uuid is in it, they can
+ * still push. We don't have the workspace-admin scope to confirm group
+ * membership, so we treat "any allow-list present" as "we can't be sure"
+ * and let the actual commit attempt be the source of truth.
+ */
+export interface BranchRestriction {
+  id: number;
+  kind: string;
+  branch_match_kind: 'glob' | 'branching_model';
+  pattern?: string;
+  branch_type?: string;
+  value?: number | null;
+  users?: Array<{ uuid?: string; nickname?: string }>;
+  groups?: Array<{ slug?: string; name?: string }>;
+}

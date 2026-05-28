@@ -59,7 +59,7 @@ pnpm build
 
 **Fastest path (one click):** open the connect screen's **"Create API token (prefilled
 scopes)"** button. It deep-links to Atlassian's
-[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=%5B%22read%3Aaccount%22%2C%22read%3Aworkspace%3Abitbucket%22%2C%22read%3Aproject%3Abitbucket%22%2C%22read%3Arepository%3Abitbucket%22%2C%22write%3Arepository%3Abitbucket%22%2C%22read%3Apullrequest%3Abitbucket%22%2C%22write%3Apullrequest%3Abitbucket%22%5D)
+[Create API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens?autofillToken&expiryDays=max&appId=bitbucket&selectedScopes=%5B%22read%3Aaccount%22%2C%22read%3Auser%3Abitbucket%22%2C%22read%3Aworkspace%3Abitbucket%22%2C%22read%3Aproject%3Abitbucket%22%2C%22read%3Arepository%3Abitbucket%22%2C%22write%3Arepository%3Abitbucket%22%2C%22read%3Apullrequest%3Abitbucket%22%2C%22write%3Apullrequest%3Abitbucket%22%5D)
 dialog with the **Bitbucket** app, all required scopes, a default name, and the maximum
 expiry (1 year) already filled in. Just hit **Create**, copy the token, and paste it back
 into the app. (You can change the name or expiry first if you prefer.)
@@ -71,9 +71,12 @@ into the app. (You can change the name or expiry first if you prefer.)
 3. Name it (e.g. *Bitbucket Editor*), pick an expiry, and select **Bitbucket** as the app.
 4. Grant at minimum:
    - `read:account` — current user (display name, avatar)
-   - `read:workspace:bitbucket` — list workspaces (`/user/workspaces`)
+   - `read:user:bitbucket` — required by `/user/workspaces` (without it the
+     workspaces list is empty)
+   - `read:workspace:bitbucket` — read workspace metadata
    - `read:project:bitbucket` — read project info attached to repos
-   - `read:repository:bitbucket` — read repos, branches, file contents
+   - `read:repository:bitbucket` — read repos, branches, file contents,
+     branch restrictions (used to predict protected branches)
    - `write:repository:bitbucket` — commit and create branches
    - `read:pullrequest:bitbucket` — read PRs
    - `write:pullrequest:bitbucket` — open PRs
