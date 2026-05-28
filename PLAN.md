@@ -1,0 +1,142 @@
+# PLAN.md — Bitbucket Editor
+
+A living plan document. Update whenever scope, architecture, or major decisions
+change. Pair with [AGENTS.md](./AGENTS.md) for the conventions an AI agent (or
+human) should follow while editing this repo.
+
+Last updated: 2026-05-28
+
+## Goal
+
+A **single-page, client-side-only** web application that lets a developer
+browse, view, and edit files in any Bitbucket Cloud repository they have
+access to, across branches, without a backend server.
+
+## Non-goals
+
+- Hosting a backend, proxy, or auth broker.
+- Acting as a full IDE (no language server, no test runner, no debugger).
+- Mirroring all Bitbucket UI features (issues, pipelines, etc.).
+- Multi-provider support (GitHub/GitLab) — Bitbucket Cloud only.
+
+## High-level decisions (locked)
+
+| Area | Choice | Rationale |
+|---|---|---|
+| Framework | **SvelteKit** with `@sveltejs/adapter-static` | SPA-friendly routing + conventions, no server runtime needed. |
+| Language | **TypeScript**, strict mode | Type safety across API/edit boundary. |
+| Styling | **Tailwind CSS** | Fast UI iteration; small footprint with purge. |
+| Package manager | **pnpm** (>= 10) | Faster, content-addressed, deterministic; `.npmrc` sets `auto-install-peers=true`. |
+| Editor | **CodeMirror 6** + per-language packs + `codemirror-json-schema` | Lightweight, extensible; schema validation when desired. |
+| Auth methods | (a) **API Token with scopes** (Basic, `email:token`); (b) **OAuth 2.0 with PKCE** (no client secret) | Both work fully client-side. App passwords are explicitly NOT supported for new connections (deprecated; disabled 2026-06-09). |
+| Credential storage | `localStorage`, plaintext | Personal-tool scope; user can sign out to clear. Passphrase encryption was considered and declined. |
+| Save flow | Permission-check → direct commit if allowed → fallback "new branch + PR" if blocked; after direct commit, **offer** a PR. | Matches the user's stated requirement. |
+
+## Architecture
+
+```
+src/
+├── app.css                # Tailwind entry + global editor styles
+├── app.html               # SvelteKit HTML shell
+├── app.d.ts
+├── lib/
+│   ├── auth/
+│   │   ├── types.ts       # BasicCredential (api-token | legacy app-password) | OAuthCredential
+│   │   ├── basicAuth.ts   # makeApiTokenCredential, basicAuthHeader (email:token)
+│   │   ├── oauthPkce.ts   # PKCE begin/complete/refresh
+│   │   └── store.ts       # Svelte stores + localStorage persistence
+│   ├── bitbucket/
+│   │   ├── types.ts       # Paginated, Workspace, Repository, Branch, SrcEntry, PR, ...
+│   │   └── client.ts      # bbFetch (auth header + 401-refresh), fetchAllPages,
+│   │                      # listWorkspaces/Repositories/Branches/Src, getFileContent,
+│   │                      # commitFiles, createBranch, createPullRequest,
+│   │                      # getMyRepoPermission
+│   ├── editor/
+│   │   ├── languages.ts   # languageForFilename, jsonSchemaExtensions
+│   │   └── CodeEditor.svelte
+│   ├── components/
+│   │   └── FileTree.svelte
+│   └── save/
+│       └── saveFlow.ts    # planSave, commitDirect, commitViaPullRequest,
+│                          # isBranchRestrictionError, suggestNewBranchName
+└── routes/
+    ├── +layout.ts             # ssr=false, prerender=false, csr=true (SPA)
+    ├── +layout.svelte         # Header, nav, sign-out, footer
+    ├── +page.svelte           # Connect screen (API Token / OAuth tabs)
+    ├── oauth/callback/+page.svelte
+    ├── workspaces/+page.svelte
+    ├── repo/[workspace]/[repo]/+page.svelte   # Main editor view
+    └── settings/+page.svelte
+```
+
+### Data flow
+
+1. User connects (API token or OAuth PKCE) → `credential` store populated, persisted in
+   `localStorage`.
+2. `bbFetch` injects `Authorization` automatically; OAuth tokens auto-refresh on 401.
+3. UI calls high-level client functions (no component should call `fetch` directly to
+   Bitbucket).
+4. Save flow: `planSave` → `commitDirect` or `commitViaPullRequest`; PR dialog handles
+   both the *required-fallback* and the *optional-after-direct-commit* paths.
+
+## Done
+
+- [x] SvelteKit + TS + Tailwind scaffolding (`adapter-static`, SPA mode)
+- [x] Auth: API Token (Basic, email:token) + OAuth 2.0 PKCE with refresh
+- [x] Typed Bitbucket client with pagination + 401-refresh
+- [x] CodeMirror 6 editor with multi-language detection + optional JSON Schema
+- [x] Workspace/repo/branch pickers + lazy file tree
+- [x] Smart save flow (direct commit, fallback PR, optional PR after direct commit)
+- [x] Settings + sign-out
+- [x] Switched from npm to pnpm
+- [x] Migrated UI/docs off deprecated app passwords to API tokens with scopes
+- [x] README with both auth setups
+
+## Backlog (no commitment, in rough priority)
+
+1. **Legacy credential banner** — detect `kind: 'app-password'` in store and show a
+   one-time prompt to re-connect with an API token before 2026-06-09.
+2. **Code-split CodeMirror language packs** — initial editor chunk is ~1.25 MB; dynamic
+   imports per filename extension can dramatically shrink first paint.
+3. **JSON Schema settings UI** — let users associate file globs → schema URLs. The
+   plumbing in `editor/languages.ts` already supports it.
+4. **Diff preview before commit** — show before/after diff in a modal.
+5. **Conflict detection on save** — if the branch tip moved since file open, warn user.
+6. **Search across repo** — surface Bitbucket's source search endpoint.
+7. **Image / binary handling** — currently we only render text files; detect binaries by
+   `mimetype` and show a sensible "binary file" placeholder.
+8. **Per-deployment OAuth callback helper** — detect runtime origin and link to the right
+   "Add OAuth consumer" page with the correct callback prefilled.
+9. **CI** — GitHub Actions / Bitbucket Pipelines workflow using pnpm cache that runs
+   `pnpm check` + `pnpm build` and uploads `./build`.
+10. **Token expiry telemetry** — proactively detect upcoming API token expiry and warn.
+11. **TS IntelliSense in browser** — investigate `@valtown/codemirror-ts` for repos that
+    are primarily TS/JS.
+
+## Out of scope (declined)
+
+- Encryption-at-rest of credentials behind a passphrase (declined by product).
+- Auto-bundling common JSON Schemas (declined by product).
+- Backend proxy for CORS or token brokering.
+- Self-hosted Bitbucket Server / Data Center support.
+
+## Risks / known issues
+
+- **Bundle size**: ~1.25 MB editor chunk pre-gzip; ~440 kB gzipped. Mitigation: code-split
+  language packs (Backlog #2).
+- **Branch restrictions**: detected only on commit attempt (4xx) — UX recovers but the
+  first save click looks like a failure to the user. Could be improved by querying
+  `/branch-restrictions` up front.
+- **App password deprecation**: stored legacy `app-password` credentials continue to work
+  via Basic auth, but they will break on 2026-06-09. We rely on the user noticing; add
+  the legacy banner (Backlog #1) before then.
+- **OAuth callback per origin**: Bitbucket consumers allow one callback URL each. Users
+  deploying must register a second consumer or change the URL.
+
+## Changelog
+
+- **2026-05-28** Migrated auth UI/docs from app passwords → API tokens with scopes.
+  Renamed `appPassword.ts` → `basicAuth.ts`; updated connect screen and README.
+- **2026-05-28** Switched package manager from npm to pnpm; added `.npmrc`.
+- **2026-05-28** Initial scaffold: SvelteKit + TS + Tailwind, CodeMirror editor, API
+  client, both auth methods, save flow, routes, README.
