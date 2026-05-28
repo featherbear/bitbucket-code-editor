@@ -91,6 +91,12 @@ See [PLAN.md → Architecture](./PLAN.md#architecture). When adding a new module
 - `/src/{ref}` requires a **trailing slash** when listing a directory
   (including the repo root). `GET /src/{ref}` returns 404; `GET /src/{ref}/`
   returns the listing. The `listSrc()` helper handles this — don't bypass it.
+- `/src/{ref}` **cannot accept branch names that contain a `/`** (e.g.
+  `feature/foo`). It parses the first segment as the entire ref and 404s
+  with `"Commit not found"`. URL-encoding the slash (`feature%2Ffoo`)
+  doesn't help — the API still 404s. Always resolve branch names to
+  their commit hash via `branches[].target.hash` before calling `/src` or
+  `getFileContent`. The repo editor route uses a `branchTip()` helper.
 - For commits, use the `commitFiles` helper. It builds a `multipart/form-data`
   body where each file is set as a `Blob` field named after the file path.
 - For PRs, use `createPullRequest`; do not assemble the JSON inline elsewhere.

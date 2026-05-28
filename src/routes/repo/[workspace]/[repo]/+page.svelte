@@ -76,6 +76,21 @@
     }
   }
 
+  /**
+   * Resolve a branch name to the commit hash at its tip.
+   *
+   * Required for branches containing a `/` (e.g. `feature/foo`) because
+   * Bitbucket's `/src/{ref}` endpoint can't parse them — it treats the
+   * segment before the first `/` as the full ref and 404s with
+   * "Commit not found". Resolving to the actual hash from
+   * `branches[].target.hash` avoids the bug. Falls back to the raw name
+   * if the branch isn't in the loaded list (e.g. we picked a branch via
+   * URL before `listBranches` resolved).
+   */
+  function branchTip(name: string): string {
+    return branches.find((b) => b.name === name)?.target.hash ?? name;
+  }
+
 
   async function changeBranch(name: string) {
     currentBranch = name;
@@ -96,7 +111,12 @@
     savingState = 'idle';
     saveMessage = '';
     try {
-      const content = await getFileContent(workspace, repoSlug, currentBranch, path);
+      // Resolve branch name → commit hash. Bitbucket's /src/{ref} endpoint
+      // cannot parse branch names that contain a slash (e.g. `feature/foo`)
+      // — it treats the part before the first `/` as the ref and 404s with
+      // "Commit not found". Resolving to the actual commit hash sidesteps
+      // the bug entirely (and is also fine for slash-free branches).
+      const content = await getFileContent(workspace, repoSlug, branchTip(currentBranch), path);
       originalContent = content;
       editorContent = content;
       commitMessage = `Update ${path}`;
@@ -251,11 +271,11 @@
   <div class="flex-1 grid grid-cols-[300px_1fr] min-h-0">
     <aside class="border-r overflow-auto bg-slate-50 p-2">
       {#if currentBranch}
-        {#key `${workspace}/${repoSlug}/${currentBranch}`}
+        {#key `${workspace}/${repoSlug}/${branchTip(currentBranch)}`}
           <FileTree
             workspace={workspace}
             repo={repoSlug}
-            commit={currentBranch}
+            commit={branchTip(currentBranch)}
             onOpenFile={openFile}
             activePath={openPath ?? undefined}
           />
